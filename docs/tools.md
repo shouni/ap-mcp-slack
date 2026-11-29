@@ -21,6 +21,14 @@ This is because the model on the MCP client side chooses from "the list of tools
 
 Every tool that changes Slack (`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`) **writes nothing to Slack** when `confirm` is omitted or `false`, and returns the payload that would actually be sent as a preview.
 
+A preview also returns a `preview_token`, and a call with `confirm: true` must pass it back as `preview_token`. The token is a fingerprint of what the preview showed: the payload that would be sent, and for `update_slack_message` and `delete_slack_message` the target message's author and content. The confirmed call builds the same preview again and goes ahead only when the fingerprints match, so it is refused when
+
+- `preview_token` is missing (so `confirm: true` on a first call writes nothing),
+- the input differs from the previewed one, or
+- the target message was edited (or became readable, or stopped being readable) after the preview. A new reply in its thread does not count.
+
+Preview again to get a new token. The token is not a secret and nothing is stored between the two calls.
+
 There is deliberately no separate `preview_*` tool. With two routes to the same payload, safety would depend on which one the model picks. The preview is "the default behaviour of the tool the model already chose", not a preliminary step that has to be called separately.
 
 ## `post_slack_message`
@@ -36,6 +44,7 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `unfurl_media` | Optional | Controls media unfurling. |
 | `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 ## `post_slack_message_as_user`
 
@@ -51,6 +60,7 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `unfurl_media` | Optional | Controls media unfurling. |
 | `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). In a preview (when `confirm` is not set), the display names resolved through `users.info` are also returned in the `mentions` field (`id` / `real_name` / `display_name` / `mention` and so on). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview with the channel name, mentioned users and thread parent message resolved is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). Since this calls `conversations.info` / `users.info` / `conversations.replies` in addition, the matching OAuth scopes are required.
 
@@ -84,6 +94,7 @@ Specifying `mentions` and `blocks` together is an error. `mentions` inserts `<@I
 | `blocks` | Optional | The new Slack Block Kit blocks array. Replaces the existing blocks when given. |
 | `attachments` | Optional | The new Slack attachments array. Replaces the existing attachments when given. |
 | `confirm` | Optional | `true` actually updates. When omitted or `false`, nothing is updated and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 `update_slack_message` can only update messages posted by the original poster (the same user for `MCP_SLACK_USER_TOKEN`, the same bot for a bot token). As with `post_slack_message_as_user`, `text` / `blocks` / `attachments` replace the existing content wholesale (a partial, diff-style update is not possible).
 
@@ -103,6 +114,7 @@ Like the posting tools, it has a `confirm` gate. When `confirm` is omitted or `f
 | `ts` | Required | The ts of the message to delete. The return value of `post_slack_message_as_user` can be used. |
 | `channel_id` | Optional | The channel ID of the message to delete. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `confirm` | Optional | `true` actually deletes. When omitted or `false`, nothing is deleted and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 Deletion is the least reversible operation this server offers (Slack has no undo), so it has the same `confirm` gate as the posting tools. When `confirm` is omitted or `false`, nothing is deleted, and it returns `deleted: false`, `channel_name`, and `target` (the content of the message that would be deleted).
 
