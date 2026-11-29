@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/shouni/go-http-kit/httpkit"
@@ -31,7 +32,7 @@ func newWebhookTransport(cfg SlackClientConfig) webhookTransport {
 	//
 	// The identity options are what stop go-http-kit's helpers from introducing
 	// themselves as a browser. Its defaults exist for scraping sites that block
-	// non-browser agents: PostJSONAndFetchBytes runs every request through
+	// non-browser agents: by default every request goes through
 	// addCommonHeaders, which sets a Chrome User-Agent plus the sec-ch-ua client
 	// hints. Slack's webhook endpoint is an API and asks for none of that, so we
 	// name the program instead and drop the hints.
@@ -46,6 +47,42 @@ func newWebhookTransport(cfg SlackClientConfig) webhookTransport {
 		),
 	}
 }
+
+// redactedWebhookURL stands in for the webhook URL wherever an error would print it.
+const redactedWebhookURL = "[webhook URL redacted]"
+
+// urlSecrets returns the strings an error must not carry: the webhook URL and its
+// path. An Incoming Webhook URL is itself the credential (the secret is the last path
+// segment, /services/T.../B.../<secret>), and it has no query for a redactor to strip.
+func (w *webhookTransport) urlSecrets() []string {
+	secrets := []string{w.webhookURL}
+	if u, err := url.Parse(w.webhookURL); err == nil && len(u.Path) > 1 {
+		secrets = append(secrets, u.Path)
+	}
+	return secrets
+}
+
+// scrubbedError is err with every secret replaced in its text. A transport failure
+// (timeout, DNS, a blocked address) comes back from the HTTP client as "HTTP request
+// failed (URL: <the webhook URL>)", and a tool error goes to the MCP client and so into
+// the model's context and the transcript. Unwrap is kept so errors.Is still sees a
+// context cancellation underneath.
+type scrubbedError struct {
+	err     error
+	secrets []string
+}
+
+func (e scrubbedError) Error() string {
+	msg := e.err.Error()
+	for _, s := range e.secrets {
+		if s != "" {
+			msg = strings.ReplaceAll(msg, s, redactedWebhookURL)
+		}
+	}
+	return msg
+}
+
+func (e scrubbedError) Unwrap() error { return e.err }
 
 // Message is the JSON payload sent to Slack Incoming Webhooks.
 type Message struct {
@@ -98,7 +135,7 @@ func (w *webhookTransport) PostMessage(ctx context.Context, msg Message) (*PostM
 
 	res, err := w.httpKitClient.PostJSON(ctx, w.webhookURL, msg)
 	if err != nil {
-		return nil, fmt.Errorf("slack: post webhook: %w", err)
+		return nil, fmt.Errorf("slack: post webhook: %w", scrubbedError{err: err, secrets: w.urlSecrets()})
 	}
 
 	return &PostMessageResponse{

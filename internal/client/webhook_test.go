@@ -3,8 +3,10 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/shouni/go-http-kit/httpkit"
@@ -203,5 +205,34 @@ func TestPostMessageReturnsSlackError(t *testing.T) {
 	client := newTestWebhookClient(server.URL)
 	if _, err := client.PostMessage(context.Background(), Message{Text: "hello"}); err == nil {
 		t.Fatal("PostMessage() error = nil, want error")
+	}
+}
+
+// TestPostMessageErrorDoesNotCarryTheWebhookURL: an Incoming Webhook URL is the
+// credential, and a tool error reaches the model's context. A transport failure names
+// the URL in the HTTP client's error, so it must be scrubbed, path included, while the
+// cause stays reachable.
+func TestPostMessageErrorDoesNotCarryTheWebhookURL(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	secretURL := server.URL + "/services/T000/B000/s3cretPathSegment"
+	server.Close() // nothing listens any more, so the request fails in transport
+
+	client := newTestWebhookClient(secretURL)
+	_, err := client.PostMessage(context.Background(), Message{Text: "hello"})
+	if err == nil {
+		t.Fatal("PostMessage() error = nil, want a transport error")
+	}
+	for _, leaked := range []string{secretURL, "s3cretPathSegment", "/services/T000"} {
+		if strings.Contains(err.Error(), leaked) {
+			t.Errorf("error %q carries %q", err.Error(), leaked)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := client.PostMessage(ctx, Message{Text: "hello"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled post: errors.Is(err, context.Canceled) = false, err = %v", err)
 	}
 }
