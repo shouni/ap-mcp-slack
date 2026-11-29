@@ -71,8 +71,9 @@ func resolveVersion(injected, module string) string {
 	return defaultVersion
 }
 
-// moduleVersion returns the version this binary's main module was built at, or ""
-// when it is unavailable (`go build` in a working tree, `go run`, tests).
+// moduleVersion returns the version this binary's main module was built at (see
+// resolveVersion for what each build route gives), or "" when the binary carries no
+// build information at all.
 func moduleVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

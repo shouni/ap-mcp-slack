@@ -159,7 +159,7 @@ go run .
 | `MCP_SLACK_TOKEN` | One of these | A general-purpose token for the Slack Web API. Used when `MCP_SLACK_USER_TOKEN` is not set. |
 | `MCP_SLACK_BOT_TOKEN` | One of these | A bot token for the Slack Web API. Used when neither of the two above is set. |
 | `MCP_SLACK_CHANNEL_ID` | Optional | The default channel ID used when a Web API tool is called without `channel_id`. |
-| `MCP_SLACK_SOURCE_LABEL` | Optional | The source label appended to the end of the payload of `post_slack_message` / `post_slack_message_as_user` / `update_slack_message`. It is added automatically as a Block Kit context block. Defaults to `ap-mcp-slack (MCP) 経由` ("via ap-mcp-slack (MCP)"). |
+| `MCP_SLACK_SOURCE_LABEL` | Optional | The source label appended to the end of the payload of `post_slack_message` / `post_slack_message_as_user` / `update_slack_message`. It is added automatically as a Block Kit context block and cannot be turned off: an empty value falls back to the default. Defaults to `ap-mcp-slack (MCP) 経由` ("via ap-mcp-slack (MCP)"). |
 
 Set at least one of `MCP_SLACK_WEBHOOK_URL` and a token (any of `MCP_SLACK_USER_TOKEN` / `MCP_SLACK_TOKEN` / `MCP_SLACK_BOT_TOKEN`). With neither set there would be no tool to register, so the server exits with an error at startup (to avoid the confusing state of connecting normally and then offering no tools at all).
 

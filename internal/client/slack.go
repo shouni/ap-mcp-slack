@@ -30,9 +30,10 @@ type SlackClientConfig struct {
 	Token            string
 	DefaultChannelID string
 	APIBaseURL       string
-	// SourceLabel, if set, is appended as a Block Kit context footer on every posted
-	// message so MCP-originated posts stay distinguishable from messages typed by
-	// hand.
+	// SourceLabel is appended as a Block Kit context footer on every posted message so
+	// MCP-originated posts stay distinguishable from messages typed by hand. An empty
+	// one adds no footer, but config.Load never passes one: it substitutes the default
+	// label, so the footer cannot be turned off from the environment.
 	SourceLabel string
 }
 

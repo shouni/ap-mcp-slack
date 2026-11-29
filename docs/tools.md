@@ -238,7 +238,8 @@ Paging is by page number, not by cursor. Each call makes exactly one `search.mes
 
 | Field | Description |
 | --- | --- |
-| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `ts` / `text` / `permalink`. |
+| `query` / `sort` / `sort_dir` | The query and ordering the search ran with. |
+| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `username` / `ts` / `text` / `permalink`. |
 | `matches[].thread_ts` | When a match is a thread reply, the **parent message's ts**. Can be passed to `get_slack_thread_replies` as is. Slack's search results do not return thread_ts themselves, so it is recovered from the permalink (empty for top-level posts). |
 | `total` | The total number of matches across the workspace. Usually far larger than `count` (the number on this page), which helps judge "whether what you are looking at is the answer itself or only part of it". |
 | `page` / `page_count` / `has_more` / `next_page` | The page position and whether there is more. |
@@ -290,6 +291,9 @@ Takes no input fields. Returns which Slack workspace, user and bot the configure
 | `groups:read` | `list_slack_channels` / `list_joined_slack_channels` / `get_slack_channel_info` when including `private_channel` (likewise when `post_slack_message_as_user` targets a private channel) |
 | `channels:history` | Reading public channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
 | `groups:history` | Reading private channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
+| `im:read` / `mpim:read` | Listing direct messages and group direct messages (`types` with `im` / `mpim`) |
+| `im:history` / `mpim:history` | Reading the history or threads of a direct message or a group direct message |
+| `chat:write.customize` | `icon_emoji` on `post_slack_message_as_user` (bot tokens; without it Slack ignores the icon) |
 | `search:read` | `search_slack_messages`. **User tokens only**; a bot token gets `not_allowed_token_type` |
 | `users:read` | `list_slack_users` / `resolve_slack_user` (name search) / display name resolution of `mentions` in `post_slack_message_as_user` |
 | `users:read.email` | `lookup_slack_user_by_email` / `resolve_slack_user` (email search) |
