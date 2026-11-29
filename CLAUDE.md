@@ -14,7 +14,7 @@ Key dependencies (see `go.mod` / README.md):
 ## Module
 
 - Module path: `github.com/shouni/ap-mcp-slack`
-- Go version: 1.26 (see `go.mod`)
+- Go version: see `go.mod`
 
 ## Architecture
 
