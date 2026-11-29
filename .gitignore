@@ -21,6 +21,8 @@ go.work.sum
 
 # Local build output and caches
 /bin/
+# `go build` at the repo root writes the binary here; it embeds local paths.
+/ap-mcp-slack
 /.cache/
 /.gocache/
 
