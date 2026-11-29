@@ -659,3 +659,56 @@ func TestResolveUserByNameReportsTruncationOnRateLimit(t *testing.T) {
 		t.Fatal("search_truncated = false, want true: the rate limit stopped the scan early")
 	}
 }
+
+// TestListUsersQueryAsksForWholePages: with a query few members of a page are kept, and
+// narrowing each request to the shortfall kept a limit-1 call at 1 member a request, 20
+// members in all. A query therefore asks for whole pages.
+func TestListUsersQueryAsksForWholePages(t *testing.T) {
+	t.Parallel()
+
+	var gotLimits []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		gotLimits = append(gotLimits, r.Form.Get("limit"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"members":[{"id":"U001","name":"alpha"},{"id":"U002","name":"beta"}],"response_metadata":{"next_cursor":""}}`))
+	}))
+	defer server.Close()
+
+	client := NewSlackClientWithConfig(SlackClientConfig{Token: "xoxp-test", APIBaseURL: server.URL})
+	resp, err := client.ListUsers(context.Background(), ListUsersOptions{Limit: 1, Query: "beta"})
+	if err != nil {
+		t.Fatalf("ListUsers() error = %v", err)
+	}
+	if len(gotLimits) != 1 || gotLimits[0] != strconv.Itoa(userListPageSize) {
+		t.Fatalf("requested limits = %v, want one whole page of %d", gotLimits, userListPageSize)
+	}
+	if resp.Count != 1 || resp.Users[0].ID != "U002" {
+		t.Fatalf("users = %+v, want the one match", resp.Users)
+	}
+}
+
+// TestResolveUserCapsTheCandidates: a short name can match thousands of members by
+// substring; the answer lists maxResolveCandidates and says how many it left out.
+func TestResolveUserCapsTheCandidates(t *testing.T) {
+	t.Parallel()
+
+	var members []string
+	for i := range maxResolveCandidates + 5 {
+		members = append(members, fmt.Sprintf(`{"id":"U%03d","name":"sam%d"}`, i, i))
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"members":[` + strings.Join(members, ",") + `],"response_metadata":{"next_cursor":""}}`))
+	}))
+	defer server.Close()
+
+	client := NewSlackClientWithConfig(SlackClientConfig{Token: "xoxp-test", APIBaseURL: server.URL})
+	resp, err := client.ResolveUser(context.Background(), "sam", "", "")
+	if err != nil {
+		t.Fatalf("ResolveUser() error = %v", err)
+	}
+	if resp.Status != ResolveUserStatusAmbiguous || len(resp.Candidates) != maxResolveCandidates || resp.CandidatesOmitted != 5 {
+		t.Fatalf("status = %q, %d candidates, %d omitted; want ambiguous, %d and 5", resp.Status, len(resp.Candidates), resp.CandidatesOmitted, maxResolveCandidates)
+	}
+}
