@@ -341,6 +341,14 @@ func (w *webAPITransport) ResolveMentions(ctx context.Context, userIDs []string)
 	return mentions, nil
 }
 
+// IsUserNotFound reports whether err says the user does not exist: users.info answers
+// user_not_found for an unknown ID, and users.lookupByEmail users_not_found. It is
+// what separates a wrong ID (an input error) from a lookup the token may not make.
+func IsUserNotFound(err error) bool {
+	slackErr, ok := errors.AsType[slackapi.SlackErrorResponse](err)
+	return ok && (slackErr.Err == "user_not_found" || slackErr.Err == "users_not_found")
+}
+
 // isUserNotFoundError reports whether err is Slack's users_not_found error, as
 // returned by users.lookupByEmail when no user has the given email address.
 func isUserNotFoundError(err error) bool {

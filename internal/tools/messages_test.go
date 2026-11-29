@@ -770,3 +770,78 @@ func TestConfirmNeedsTheTokenOfThePreview(t *testing.T) {
 		t.Fatalf("%d writes were made on an edited message", writes.Load())
 	}
 }
+
+// TestPostSlackMessageAsUserWithChatWriteAlone: chat.postMessage needs no read scope,
+// so a token that can look nothing up still posts, with the preview saying what it
+// could not show. Failing instead would ask for more scopes than Slack does.
+func TestPostSlackMessageAsUserWithChatWriteAlone(t *testing.T) {
+	t.Parallel()
+
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/chat.postMessage":
+			posts.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true,"channel":"C123","ts":"1700000000.000200"}`))
+		default:
+			_, _ = w.Write([]byte(`{"ok":false,"error":"missing_scope"}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL})
+	args := map[string]any{"text": "hello", "mentions": []string{"U0123456"}, "thread_ts": "1700000000.000100"}
+
+	var preview PostSlackMessageAsUserOutput
+	if result := callTool(t, session, "post_slack_message_as_user", args, &preview); result.IsError {
+		t.Fatalf("preview IsError = true, content = %+v", result.Content)
+	}
+	for _, want := range []string{"channel name", "mentioned users", "thread parent"} {
+		if !strings.Contains(preview.Note, want) {
+			t.Errorf("preview.Note = %q, want it to say the %s could not be looked up", preview.Note, want)
+		}
+	}
+	if preview.Posted || posts.Load() != 0 {
+		t.Fatal("the preview posted")
+	}
+
+	var out PostSlackMessageAsUserOutput
+	if result := callConfirmed(t, session, "post_slack_message_as_user", args, &out); result.IsError {
+		t.Fatalf("confirm IsError = true, content = %+v", result.Content)
+	}
+	if !out.Posted || posts.Load() != 1 {
+		t.Fatalf("out.Posted = %v, posts = %d, want one post", out.Posted, posts.Load())
+	}
+}
+
+// TestPostSlackMessageAsUserRefusesAnUnknownMention: a user that does not exist is
+// wrong input, not a lookup the token may not make. The tag would be posted as plain
+// text and notify nobody, so it stays an error.
+func TestPostSlackMessageAsUserRefusesAnUnknownMention(t *testing.T) {
+	t.Parallel()
+
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"C123","name":"general"}}`))
+		case "/users.info":
+			_, _ = w.Write([]byte(`{"ok":false,"error":"user_not_found"}`))
+		default:
+			posts.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL})
+	result := callTool(t, session, "post_slack_message_as_user", map[string]any{"text": "hello", "mentions": []string{"U0NOBODY"}}, nil)
+	if !result.IsError {
+		t.Fatal("a mention of a user that does not exist was accepted")
+	}
+	if posts.Load() != 0 {
+		t.Fatal("a refused call posted")
+	}
+}

@@ -171,7 +171,10 @@ type PostSlackMessageAsUserOutput struct {
 	// the caller can confirm the reply lands on the intended thread.
 	ThreadParent *client.SlackMessageSummary `json:"thread_parent,omitempty"`
 	Payload      client.WebAPIMessage        `json:"payload"`
-	TS           string                      `json:"ts,omitempty"`
+	// Note says what the preview could not look up (the channel name, who the mentions
+	// are, the thread parent), so a missing field is not read as "nothing there".
+	Note string `json:"note,omitempty"`
+	TS   string `json:"ts,omitempty"`
 }
 
 // UpdateSlackMessageInput is the input for update_slack_message.
@@ -234,6 +237,13 @@ type DeleteSlackMessageOutput struct {
 	Target     *client.SlackMessageSummary `json:"target,omitempty"`
 	TargetNote string                      `json:"target_note,omitempty"`
 }
+
+// postNote explains what a post preview could not show.
+const (
+	postNoteUnresolvedMentions = "The mentioned users could not be looked up (missing users:read scope, etc.). Check that the IDs in mentions are the people meant to be notified."
+	postNoteUnreadableParent   = "The thread parent could not be read (missing history scope, etc.). Check that thread_ts is the intended thread."
+	postNoteParentNotFound     = "No message was found at thread_ts. Check the ts and the channel."
+)
 
 // targetNote explains an absent Current/Target in an update/delete preview, so a
 // caller is told that the old content is unknown rather than being left to read the
@@ -364,18 +374,27 @@ func (t *SlackTools) buildWebAPIPreview(ctx context.Context, in PostSlackMessage
 		Payload:   payload,
 	}
 
-	channelInfo, err := t.client.GetChannelInfo(ctx, client.GetChannelInfoOptions{ChannelID: payload.ChannelID})
-	if err != nil {
-		return PostSlackMessageAsUserOutput{}, err
+	// chat.postMessage needs chat:write alone, so a lookup the token may not make is a
+	// note on the preview rather than a failed post, as it is for update and delete.
+	// What stays an error is input that is wrong: a mention of a user that does not
+	// exist would be posted as plain text and notify nobody.
+	var notes []string
+	if channelInfo, err := t.client.GetChannelInfo(ctx, client.GetChannelInfoOptions{ChannelID: payload.ChannelID}); err == nil {
+		out.ChannelName = channelInfo.Channel.Name
+	} else {
+		notes = append(notes, targetNoteUnnamedChan)
 	}
-	out.ChannelName = channelInfo.Channel.Name
 
 	if len(in.Mentions) > 0 {
 		mentions, err := t.client.ResolveMentions(ctx, in.Mentions)
-		if err != nil {
+		switch {
+		case err == nil:
+			out.Mentions = mentions
+		case client.IsUserNotFound(err):
 			return PostSlackMessageAsUserOutput{}, err
+		default:
+			notes = append(notes, postNoteUnresolvedMentions)
 		}
-		out.Mentions = mentions
 	}
 
 	if threadTS := strings.TrimSpace(in.ThreadTS); threadTS != "" {
@@ -384,14 +403,17 @@ func (t *SlackTools) buildWebAPIPreview(ctx context.Context, in PostSlackMessage
 			TS:        threadTS,
 			Limit:     1,
 		})
-		if err != nil {
-			return PostSlackMessageAsUserOutput{}, err
-		}
-		if len(replies.Messages) > 0 {
+		switch {
+		case err != nil:
+			notes = append(notes, postNoteUnreadableParent)
+		case len(replies.Messages) == 0:
+			notes = append(notes, postNoteParentNotFound)
+		default:
 			out.ThreadParent = &replies.Messages[0]
 		}
 	}
 
+	out.Note = strings.Join(notes, " ")
 	return out, nil
 }
 
