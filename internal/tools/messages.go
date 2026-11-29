@@ -314,7 +314,8 @@ func (t *SlackTools) postSlackMessage(ctx context.Context, _ *mcp.CallToolReques
 		return nil, PostSlackMessageOutput{}, err
 	}
 
-	payload, err := t.client.PreviewMessage(in.toMessage(in.ThreadTS))
+	msg := in.toMessage(in.ThreadTS)
+	payload, err := t.client.PreviewMessage(msg)
 	if err != nil {
 		return nil, PostSlackMessageOutput{}, err
 	}
@@ -333,7 +334,7 @@ func (t *SlackTools) postSlackMessage(ctx context.Context, _ *mcp.CallToolReques
 		return nil, PostSlackMessageOutput{}, err
 	}
 
-	postOut, err := t.client.PostMessage(ctx, in.toMessage(in.ThreadTS))
+	postOut, err := t.client.PostMessage(ctx, msg)
 	if err != nil {
 		return nil, PostSlackMessageOutput{}, err
 	}

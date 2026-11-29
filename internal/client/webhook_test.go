@@ -18,12 +18,7 @@ import (
 // so production callers have no way to disable that validation. That skip is the
 // only intended difference from newWebhookTransport — the other options are
 // repeated so a request under test carries the headers a real one would.
-//
-// webAPITransport is initialized through the normal (empty-config) constructor
-// rather than left as a zero value: every webAPITransport method checks
-// requireToken() before touching slackAPIClient, so today a nil client field
-// wouldn't actually panic, but a real, well-formed value keeps that true even if a
-// future caller extends this helper to exercise Web API methods too.
+// webAPITransport goes through its normal constructor so it is well-formed.
 func newTestWebhookClient(webhookURL string) *SlackClient {
 	return newTestWebhookClientWithSourceLabel(webhookURL, "")
 }
