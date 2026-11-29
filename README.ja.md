@@ -22,7 +22,7 @@ MCPクライアントからコマンドとして起動され、stdin/stdout の 
 
 ツールは、対応するトランスポートの認証情報が設定されている場合にのみ登録されます。トークンのみを設定した環境では Webhook 系のツール（`post_slack_message`）は一覧に現れず、その逆も同様です。
 
-Slackを変更するツール（`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`）はすべて `confirm` ゲートを持ちます。実際にSlackへ書き込むのは `confirm=true` を指定したときだけで、`confirm` を省略/`false` にした場合は**Slackに一切触れず**、実際に送信される payload をプレビューとして返します。プレビュー専用の別ツールは意図的に用意していません（プレビューはツールを飛ばして到達できる別経路ではなく、既定の動作です）。
+Slackを変更するツール（`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`）はすべて `confirm` ゲートを持ちます。実際にSlackへ書き込むのは `confirm=true` を指定したときだけで、`confirm` を省略/`false` にした場合は**Slackに一切触れず**、実際に送信される payload と `preview_token` をプレビューとして返します。`confirm=true` の呼び出しにはこのトークンが必要で、入力がプレビューと違う場合や、プレビューのあとに対象のメッセージが編集された場合は拒否されます。先に見せていない内容は書き込まれません。プレビュー専用の別ツールは意図的に用意していません（プレビューはツールを飛ばして到達できる別経路ではなく、既定の動作です）。
 
 すべてのツールはMCPの tool annotations（`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`）とタイトルを宣言しています。読み取り専用ツールの自動許可といったMCPクライアント側の権限制御が、ツール名の推測ではなく宣言に基づいて機能します。また `confirm` ゲートの手順（プレビュー → 人間の確認 → `confirm=true` で再実行）は、サーバーの instructions として initialize 時にクライアントへ一度だけ通知されます。
 
@@ -159,7 +159,7 @@ go run .
 | `MCP_SLACK_TOKEN` | いずれか必須 | Slack Web API用の汎用トークン。`MCP_SLACK_USER_TOKEN` が未指定の場合に利用。 |
 | `MCP_SLACK_BOT_TOKEN` | いずれか必須 | Slack Web API用のBotトークン。上記2つが未指定の場合に利用。 |
 | `MCP_SLACK_CHANNEL_ID` | 任意 | Web API 系ツールで `channel_id` を省略したときに使われるデフォルトチャンネルID。 |
-| `MCP_SLACK_SOURCE_LABEL` | 任意 | `post_slack_message` / `post_slack_message_as_user` / `update_slack_message` の payload 末尾に付与する投稿元ラベル。Block Kitのcontextブロックとして自動付与されます。未設定時は `ap-mcp-slack (MCP) 経由`。 |
+| `MCP_SLACK_SOURCE_LABEL` | 任意 | `post_slack_message` / `post_slack_message_as_user` / `update_slack_message` の payload 末尾に付与する投稿元ラベル。Block Kitのcontextブロックとして自動付与されます。無効にはできません（空にすると既定のラベルになります）。未設定時は `ap-mcp-slack (MCP) 経由`。 |
 
 `MCP_SLACK_WEBHOOK_URL` とトークン（`MCP_SLACK_USER_TOKEN` / `MCP_SLACK_TOKEN` / `MCP_SLACK_BOT_TOKEN` のいずれか）は、少なくとも一方を設定してください。どちらも未設定の場合、登録できるツールが1つも無くなるため、サーバーは起動時にエラー終了します（正常に接続したうえでツールを1つも提示しない、という分かりにくい状態を避けるためです）。
 

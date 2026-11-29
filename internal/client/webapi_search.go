@@ -29,13 +29,13 @@ const (
 
 // SearchMessagesOptions configures Slack search.messages requests.
 type SearchMessagesOptions struct {
-	Query            string `json:"query,omitempty"`
-	Limit            int    `json:"limit,omitempty"`
-	Page             int    `json:"page,omitempty"`
-	Sort             string `json:"sort,omitempty"`
-	SortDirection    string `json:"sort_dir,omitempty"`
-	TeamID           string `json:"team_id,omitempty"`
-	IncludeRawBlocks bool   `json:"include_raw_blocks,omitempty"`
+	Query            string
+	Limit            int
+	Page             int
+	Sort             string
+	SortDirection    string
+	TeamID           string
+	IncludeRawBlocks bool
 }
 
 // SlackSearchMatch contains the fields returned for one search.messages match.
@@ -222,17 +222,7 @@ func summarizeSearchMatches(matches []slackapi.SearchMessage, includeRawBlocks b
 			ThreadTS:    threadTSFromPermalink(match.Permalink),
 			Permalink:   match.Permalink,
 		}
-		if strings.TrimSpace(summary.Text) == "" {
-			summary.Text = fallbackText(match.Blocks, match.Attachments)
-		}
-		if includeRawBlocks {
-			if len(match.Blocks.BlockSet) > 0 {
-				summary.Blocks = match.Blocks.BlockSet
-			}
-			if len(match.Attachments) > 0 {
-				summary.Attachments = match.Attachments
-			}
-		}
+		summary.Text, summary.Blocks, summary.Attachments = messageContent(summary.Text, match.Blocks, match.Attachments, includeRawBlocks)
 		out = append(out, summary)
 	}
 	return out

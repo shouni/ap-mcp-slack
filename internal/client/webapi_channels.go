@@ -28,12 +28,12 @@ const (
 // ListChannelsOptions configures Slack conversations.list and users.conversations
 // requests, which take the same set of parameters.
 type ListChannelsOptions struct {
-	Types           []string `json:"types,omitempty"`
-	ExcludeArchived bool     `json:"exclude_archived,omitempty"`
-	Limit           int      `json:"limit,omitempty"`
-	Cursor          string   `json:"cursor,omitempty"`
-	TeamID          string   `json:"team_id,omitempty"`
-	Sort            string   `json:"sort,omitempty"`
+	Types           []string
+	ExcludeArchived bool
+	Limit           int
+	Cursor          string
+	TeamID          string
+	Sort            string
 }
 
 // SlackChannelSummary contains the channel fields returned by list_slack_channels.
@@ -73,9 +73,9 @@ type ListChannelsResponse struct {
 
 // GetChannelInfoOptions configures Slack conversations.info requests.
 type GetChannelInfoOptions struct {
-	ChannelID         string `json:"channel_id,omitempty"`
-	IncludeNumMembers bool   `json:"include_num_members,omitempty"`
-	IncludeLocale     bool   `json:"include_locale,omitempty"`
+	ChannelID         string
+	IncludeNumMembers bool
+	IncludeLocale     bool
 }
 
 // GetChannelInfoResponse contains the relevant conversations.info response fields.

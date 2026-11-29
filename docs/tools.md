@@ -21,6 +21,14 @@ This is because the model on the MCP client side chooses from "the list of tools
 
 Every tool that changes Slack (`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`) **writes nothing to Slack** when `confirm` is omitted or `false`, and returns the payload that would actually be sent as a preview.
 
+A preview also returns a `preview_token`, and a call with `confirm: true` must pass it back as `preview_token`. The token is a fingerprint of what the preview showed: the payload that would be sent, and for `update_slack_message` and `delete_slack_message` the target message's author and content. The confirmed call builds the same preview again and goes ahead only when the fingerprints match, so it is refused when
+
+- `preview_token` is missing (so `confirm: true` on a first call writes nothing),
+- the input differs from the previewed one, or
+- the target message was edited (or became readable, or stopped being readable) after the preview. A new reply in its thread does not count.
+
+Preview again to get a new token. The token is not a secret and nothing is stored between the two calls.
+
 There is deliberately no separate `preview_*` tool. With two routes to the same payload, safety would depend on which one the model picks. The preview is "the default behaviour of the tool the model already chose", not a preliminary step that has to be called separately.
 
 ## `post_slack_message`
@@ -34,8 +42,9 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `icon_emoji` | Optional | The Slack emoji name to use as the poster's icon. Example: `:robot_face:` |
 | `unfurl_links` | Optional | Controls link unfurling. |
 | `unfurl_media` | Optional | Controls media unfurling. |
-| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Combining it with `blocks` is an error (see below). |
+| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 ## `post_slack_message_as_user`
 
@@ -49,10 +58,11 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `icon_emoji` | Optional | The Slack emoji name to use as the poster's icon. Example: `:robot_face:` |
 | `unfurl_links` | Optional | Controls link unfurling. |
 | `unfurl_media` | Optional | Controls media unfurling. |
-| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Combining it with `blocks` is an error (see below). In a preview (when `confirm` is not set), the display names resolved through `users.info` are also returned in the `mentions` field (`id` / `real_name` / `display_name` / `mention` and so on). |
+| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). In a preview (when `confirm` is not set), the display names resolved through `users.info` are also returned in the `mentions` field (`id` / `real_name` / `display_name` / `mention` and so on). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview with the channel name, mentioned users and thread parent message resolved is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
-The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). Since this calls `conversations.info` / `users.info` / `conversations.replies` in addition, the matching OAuth scopes are required.
+The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). These come from `conversations.info` / `users.info` / `conversations.replies`. Posting itself needs `chat:write` alone, so a lookup the token may not make does not fail the call: the field is left out and `note` says what could not be shown. One case stays an error: a `mentions` ID of a user that does not exist, which Slack would post as plain text without notifying anyone.
 
 - `channel_name`: the display name of the destination channel (`channel_id` resolved through `conversations.info`)
 - `mentions`: the display name of each user ID passed in the `mentions` field (resolved through `users.info`)
@@ -63,6 +73,12 @@ After checking the content, rerunning the same input with `confirm: true` added 
 `post_slack_message` (the webhook side) likewise posts nothing and returns `posted: false` when `confirm` is omitted or `false`, but a webhook has no notion of a destination channel ID and calls nothing like `conversations.info`, so `mentions` comes back as the raw array of Slack user IDs without display names, and `channel_name` / `thread_parent` are not included.
 
 Note that `post_slack_message` requires `MCP_SLACK_WEBHOOK_URL` even without `confirm` (when nothing is sent to Slack). A preview is what a human approves, and having them approve a payload that cannot be delivered at all would mean a misconfiguration only surfaces "after approval".
+
+### Long text and attachments
+
+A body longer than 3000 characters is sent as several section blocks, cut at line ends where possible, because the body is wrapped in a section block to carry the source label and one section holds at most 3000 characters. The preview shows the blocks as they will be sent.
+
+On the Web API tools an attachment may use only the fields the client library knows; an unknown field is refused in the preview, since it would be dropped on send.
 
 ### Combining `mentions` with `blocks`
 
@@ -78,6 +94,7 @@ Specifying `mentions` and `blocks` together is an error. `mentions` inserts `<@I
 | `blocks` | Optional | The new Slack Block Kit blocks array. Replaces the existing blocks when given. |
 | `attachments` | Optional | The new Slack attachments array. Replaces the existing attachments when given. |
 | `confirm` | Optional | `true` actually updates. When omitted or `false`, nothing is updated and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 `update_slack_message` can only update messages posted by the original poster (the same user for `MCP_SLACK_USER_TOKEN`, the same bot for a bot token). As with `post_slack_message_as_user`, `text` / `blocks` / `attachments` replace the existing content wholesale (a partial, diff-style update is not possible).
 
@@ -97,6 +114,7 @@ Like the posting tools, it has a `confirm` gate. When `confirm` is omitted or `f
 | `ts` | Required | The ts of the message to delete. The return value of `post_slack_message_as_user` can be used. |
 | `channel_id` | Optional | The channel ID of the message to delete. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `confirm` | Optional | `true` actually deletes. When omitted or `false`, nothing is deleted and only a preview is returned. |
+| `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
 Deletion is the least reversible operation this server offers (Slack has no undo), so it has the same `confirm` gate as the posting tools. When `confirm` is omitted or `false`, nothing is deleted, and it returns `deleted: false`, `channel_name`, and `target` (the content of the message that would be deleted).
 
@@ -232,7 +250,8 @@ Paging is by page number, not by cursor. Each call makes exactly one `search.mes
 
 | Field | Description |
 | --- | --- |
-| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `ts` / `text` / `permalink`. |
+| `query` / `sort` / `sort_dir` | The query and ordering the search ran with. |
+| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `username` / `ts` / `text` / `permalink`. |
 | `matches[].thread_ts` | When a match is a thread reply, the **parent message's ts**. Can be passed to `get_slack_thread_replies` as is. Slack's search results do not return thread_ts themselves, so it is recovered from the permalink (empty for top-level posts). |
 | `total` | The total number of matches across the workspace. Usually far larger than `count` (the number on this page), which helps judge "whether what you are looking at is the answer itself or only part of it". |
 | `page` / `page_count` / `has_more` / `next_page` | The page position and whether there is more. |
@@ -265,7 +284,7 @@ Main inputs of `resolve_slack_user`:
 | `email` | Optional | The email address to look up. Takes precedence over `name` when given, and is resolved through `users.lookupByEmail`. |
 | `team_id` | Optional | Used to name the target workspace with an Enterprise Grid org-level token. Used only when searching by `name`. |
 
-When `email` is not given, `name` is first matched exactly (case-insensitively) against the `name` / `real_name` / `display_name` of the users fetched from `users.list`. If there is no exact match, it falls back to a substring match. Only when exactly one user matches does it return `status: "found"` with `user` and a `mention` in `<@U...>` form. With no match it returns `status: "not_found"`; with several, `status: "ambiguous"` with the candidates in `candidates`, and it never picks one automatically, to avoid sending to the wrong person.
+When `email` is not given, `name` is first matched exactly (case-insensitively) against the `name` / `real_name` / `display_name` of the users fetched from `users.list`. If there is no exact match, it falls back to a substring match. Only when exactly one user matches does it return `status: "found"` with `user` and a `mention` in `<@U...>` form. With no match it returns `status: "not_found"`; with several, `status: "ambiguous"` with the candidates in `candidates` (at most 20; `candidates_omitted` says how many more matched), and it never picks one automatically, to avoid sending to the wrong person.
 
 A `name` search scans up to 4000 users (200 per page × 20 pages) and then stops. When it hits that cap, `search_truncated: true` is set. This flag separates "not in the workspace" from "could not finish looking": with `true`, `not_found` only means **not within the scanned range**. A Slack rate limit midway through the scan is treated the same way: it is not an error, and `search_truncated: true` is set. If you need to search more widely, pass a `query` to `list_slack_users` and page through it yourself.
 
@@ -284,6 +303,9 @@ Takes no input fields. Returns which Slack workspace, user and bot the configure
 | `groups:read` | `list_slack_channels` / `list_joined_slack_channels` / `get_slack_channel_info` when including `private_channel` (likewise when `post_slack_message_as_user` targets a private channel) |
 | `channels:history` | Reading public channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
 | `groups:history` | Reading private channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
+| `im:read` / `mpim:read` | Listing direct messages and group direct messages (`types` with `im` / `mpim`) |
+| `im:history` / `mpim:history` | Reading the history or threads of a direct message or a group direct message |
+| `chat:write.customize` | `icon_emoji` on `post_slack_message_as_user` (bot tokens; without it Slack ignores the icon) |
 | `search:read` | `search_slack_messages`. **User tokens only**; a bot token gets `not_allowed_token_type` |
 | `users:read` | `list_slack_users` / `resolve_slack_user` (name search) / display name resolution of `mentions` in `post_slack_message_as_user` |
 | `users:read.email` | `lookup_slack_user_by_email` / `resolve_slack_user` (email search) |

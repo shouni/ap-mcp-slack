@@ -22,7 +22,7 @@ Unless noted otherwise, the tools below go through the Web API and use the confi
 
 A tool is registered only when the credentials for its transport are configured. In an environment with only a token, the webhook tool (`post_slack_message`) does not appear in the list, and vice versa.
 
-Every tool that changes Slack (`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`) has a `confirm` gate. It actually writes to Slack only with `confirm=true`; with `confirm` omitted or `false` it **does not touch Slack at all** and returns the payload that would actually be sent as a preview. There is deliberately no separate preview-only tool (the preview is not a separate route that can be reached by skipping a tool; it is the default behaviour).
+Every tool that changes Slack (`post_slack_message` / `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message`) has a `confirm` gate. It actually writes to Slack only with `confirm=true`; with `confirm` omitted or `false` it **does not touch Slack at all** and returns the payload that would actually be sent as a preview, with a `preview_token`. A confirmed call must carry that token, and is refused when its input differs from the previewed one or the target message was edited after the preview, so nothing is written that was not shown first. There is deliberately no separate preview-only tool (the preview is not a separate route that can be reached by skipping a tool; it is the default behaviour).
 
 Every tool declares MCP tool annotations (`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`) and a title. Permission controls on the MCP client side, such as auto-approving read-only tools, work from these declarations rather than from guessing at tool names. The `confirm` gate procedure (preview → human check → rerun with `confirm=true`) is sent to the client once, at initialize, as the server's instructions.
 
@@ -159,7 +159,7 @@ go run .
 | `MCP_SLACK_TOKEN` | One of these | A general-purpose token for the Slack Web API. Used when `MCP_SLACK_USER_TOKEN` is not set. |
 | `MCP_SLACK_BOT_TOKEN` | One of these | A bot token for the Slack Web API. Used when neither of the two above is set. |
 | `MCP_SLACK_CHANNEL_ID` | Optional | The default channel ID used when a Web API tool is called without `channel_id`. |
-| `MCP_SLACK_SOURCE_LABEL` | Optional | The source label appended to the end of the payload of `post_slack_message` / `post_slack_message_as_user` / `update_slack_message`. It is added automatically as a Block Kit context block. Defaults to `ap-mcp-slack (MCP) 経由` ("via ap-mcp-slack (MCP)"). |
+| `MCP_SLACK_SOURCE_LABEL` | Optional | The source label appended to the end of the payload of `post_slack_message` / `post_slack_message_as_user` / `update_slack_message`. It is added automatically as a Block Kit context block and cannot be turned off: an empty value falls back to the default. Defaults to `ap-mcp-slack (MCP) 経由` ("via ap-mcp-slack (MCP)"). |
 
 Set at least one of `MCP_SLACK_WEBHOOK_URL` and a token (any of `MCP_SLACK_USER_TOKEN` / `MCP_SLACK_TOKEN` / `MCP_SLACK_BOT_TOKEN`). With neither set there would be no tool to register, so the server exits with an error at startup (to avoid the confusing state of connecting normally and then offering no tools at all).
 

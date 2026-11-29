@@ -24,27 +24,27 @@ const (
 
 // ConversationHistoryOptions configures Slack conversations.history requests.
 type ConversationHistoryOptions struct {
-	ChannelID          string `json:"channel_id,omitempty"`
-	Limit              int    `json:"limit,omitempty"`
-	Cursor             string `json:"cursor,omitempty"`
-	Oldest             string `json:"oldest,omitempty"`
-	Latest             string `json:"latest,omitempty"`
-	Inclusive          bool   `json:"inclusive,omitempty"`
-	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty"`
-	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty"`
+	ChannelID          string
+	Limit              int
+	Cursor             string
+	Oldest             string
+	Latest             string
+	Inclusive          bool
+	IncludeAllMetadata bool
+	IncludeRawBlocks   bool
 }
 
 // ConversationRepliesOptions configures Slack conversations.replies requests.
 type ConversationRepliesOptions struct {
-	ChannelID          string `json:"channel_id,omitempty"`
-	TS                 string `json:"ts,omitempty"`
-	Limit              int    `json:"limit,omitempty"`
-	Cursor             string `json:"cursor,omitempty"`
-	Oldest             string `json:"oldest,omitempty"`
-	Latest             string `json:"latest,omitempty"`
-	Inclusive          bool   `json:"inclusive,omitempty"`
-	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty"`
-	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty"`
+	ChannelID          string
+	TS                 string
+	Limit              int
+	Cursor             string
+	Oldest             string
+	Latest             string
+	Inclusive          bool
+	IncludeAllMetadata bool
+	IncludeRawBlocks   bool
 }
 
 // SlackMessageSummary contains the message fields returned by history/replies tools.
@@ -278,23 +278,32 @@ func summarizeMessages(messages []slackapi.Message, includeRawBlocks bool) []Sla
 			ReplyCount: message.ReplyCount,
 			ReplyUsers: message.ReplyUsers,
 		}
-		if strings.TrimSpace(summary.Text) == "" {
-			summary.Text = fallbackText(message.Blocks, message.Attachments)
-		}
-		if includeRawBlocks {
-			if len(message.Blocks.BlockSet) > 0 {
-				summary.Blocks = message.Blocks.BlockSet
-			}
-			if len(message.Attachments) > 0 {
-				summary.Attachments = message.Attachments
-			}
-		}
+		summary.Text, summary.Blocks, summary.Attachments = messageContent(summary.Text, message.Blocks, message.Attachments, includeRawBlocks)
 		if message.Metadata.EventType != "" {
 			summary.Metadata = message.Metadata
 		}
 		out = append(out, summary)
 	}
 	return out
+}
+
+// messageContent is how a history message and a search match report their content: the
+// text, or a plain-text rendering of the blocks and attachments when there is none, and
+// the raw blocks and attachments only when the caller asked for them.
+func messageContent(text string, blocks slackapi.Blocks, attachments []slackapi.Attachment, includeRaw bool) (string, any, any) {
+	if strings.TrimSpace(text) == "" {
+		text = fallbackText(blocks, attachments)
+	}
+	var rawBlocks, rawAttachments any
+	if includeRaw {
+		if len(blocks.BlockSet) > 0 {
+			rawBlocks = blocks.BlockSet
+		}
+		if len(attachments) > 0 {
+			rawAttachments = attachments
+		}
+	}
+	return text, rawBlocks, rawAttachments
 }
 
 // fallbackText produces a best-effort plain-text rendering of a message's

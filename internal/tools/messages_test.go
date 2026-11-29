@@ -221,9 +221,8 @@ func TestPostSlackMessageAsUser(t *testing.T) {
 	})
 
 	var out PostSlackMessageAsUserOutput
-	result := callTool(t, session, "post_slack_message_as_user", map[string]any{
-		"text":    "*hello*",
-		"confirm": true,
+	result := callConfirmed(t, session, "post_slack_message_as_user", map[string]any{
+		"text": "*hello*",
 	}, &out)
 	if result.IsError {
 		t.Fatalf("CallTool() IsError = true, content = %+v", result.Content)
@@ -302,10 +301,9 @@ func TestUpdateSlackMessage(t *testing.T) {
 	session, writes := targetSession(t, ts)
 
 	var out UpdateSlackMessageOutput
-	result := callTool(t, session, "update_slack_message", map[string]any{
-		"ts":      ts,
-		"text":    "*updated*",
-		"confirm": true,
+	result := callConfirmed(t, session, "update_slack_message", map[string]any{
+		"ts":   ts,
+		"text": "*updated*",
 	}, &out)
 	if result.IsError {
 		t.Fatalf("CallTool() IsError = true, content = %+v", result.Content)
@@ -358,9 +356,8 @@ func TestUpdateSlackMessageAllowsAttachmentsOnly(t *testing.T) {
 	const ts = "1700000000.000100"
 	session, writes := targetSession(t, ts)
 
-	result := callTool(t, session, "update_slack_message", map[string]any{
-		"ts":      ts,
-		"confirm": true,
+	result := callConfirmed(t, session, "update_slack_message", map[string]any{
+		"ts": ts,
 		"attachments": []map[string]any{
 			{"fallback": "fallback text", "text": "attachment text"},
 		},
@@ -424,9 +421,8 @@ func TestDeleteSlackMessage(t *testing.T) {
 	session, writes := targetSession(t, ts)
 
 	var out DeleteSlackMessageOutput
-	result := callTool(t, session, "delete_slack_message", map[string]any{
-		"ts":      ts,
-		"confirm": true,
+	result := callConfirmed(t, session, "delete_slack_message", map[string]any{
+		"ts": ts,
 	}, &out)
 	if result.IsError {
 		t.Fatalf("CallTool() IsError = true, content = %+v", result.Content)
@@ -516,10 +512,9 @@ func TestDeleteSlackMessageWithoutChannelReadScope(t *testing.T) {
 		t.Fatalf("out.TargetNote = %q, want the unresolved-channel warning", out.TargetNote)
 	}
 
-	result = callTool(t, session, "delete_slack_message", map[string]any{
+	result = callConfirmed(t, session, "delete_slack_message", map[string]any{
 		"channel_id": "C123",
 		"ts":         "1700000000.000100",
-		"confirm":    true,
 	}, &out)
 	if result.IsError {
 		t.Fatalf("CallTool() IsError = true, want the delete to go through, content = %+v", result.Content)
@@ -619,5 +614,234 @@ func TestDeleteSlackMessageRequiresTS(t *testing.T) {
 	result := callTool(t, session, "delete_slack_message", map[string]any{}, nil)
 	if !result.IsError {
 		t.Fatal("CallTool() IsError = false, want ts required error")
+	}
+}
+
+// TestDeleteSlackMessageKeepsTheRequestedChannel: the channel ID comes from the input,
+// never from conversations.info. An empty ID in that response used to replace it, and
+// the read and the delete then fell back to the default channel.
+func TestDeleteSlackMessageKeepsTheRequestedChannel(t *testing.T) {
+	t.Parallel()
+
+	var deletedIn atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"","name":"elsewhere"}}`))
+		case "/chat.delete":
+			_ = r.ParseForm()
+			deletedIn.Store(r.Form.Get("channel"))
+			_, _ = w.Write([]byte(`{"ok":true,"channel":"C999","ts":"1700000000.000100"}`))
+		default:
+			_, _ = w.Write([]byte(`{"ok":false,"error":"missing_scope"}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{
+		Token:            "xoxp-test",
+		DefaultChannelID: "C123",
+		APIBaseURL:       server.URL,
+	})
+
+	var out DeleteSlackMessageOutput
+	result := callConfirmed(t, session, "delete_slack_message", map[string]any{
+		"channel_id": "C999", "ts": "1700000000.000100",
+	}, &out)
+	if result.IsError {
+		t.Fatalf("CallTool() IsError = true, content = %+v", result.Content)
+	}
+	if got, _ := deletedIn.Load().(string); got != "C999" {
+		t.Fatalf("chat.delete channel = %q, want the requested C999, not the default", got)
+	}
+}
+
+func TestMessageContentValidatesMentions(t *testing.T) {
+	t.Parallel()
+
+	many := make([]string, maxMentions+1)
+	for i := range many {
+		many[i] = "U0123456"
+	}
+	for name, mentions := range map[string][]string{
+		"a tag-closing ID": {"U1> <!channel"},
+		"a display name":   {"alice"},
+		"too many":         many,
+	} {
+		if err := (MessageContent{Text: "hi", Mentions: mentions}).validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := (MessageContent{Text: "hi", Mentions: []string{" U0123456 ", "", "W0ABCDEF"}}).validate(); err != nil {
+		t.Errorf("valid IDs with blanks: err = %v", err)
+	}
+}
+
+// TestConfirmNeedsTheTokenOfThePreview pins the gate on all four write tools: a
+// confirmed call writes only when it carries the token of a preview of the same input
+// and the same target. Without the token confirm=true on a first call wrote at once,
+// a confirmed call could differ from the previewed one, and an update or delete acted
+// on whatever the message said by then.
+func TestConfirmNeedsTheTokenOfThePreview(t *testing.T) {
+	t.Parallel()
+
+	const ts = "1700000000.000100"
+	var body atomic.Value // the target message's text, which a test edits between calls
+	body.Store("original body")
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"C123","name":"general"}}`))
+		case "/conversations.history", "/conversations.replies":
+			_, _ = fmt.Fprintf(w, `{"ok":true,"messages":[{"type":"message","user":"U001","text":%q,"ts":%q}]}`, body.Load().(string), ts)
+		case "/chat.postMessage", "/chat.update", "/chat.delete":
+			writes.Add(1)
+			_, _ = fmt.Fprintf(w, `{"ok":true,"channel":"C123","ts":%q,"text":"x"}`, ts)
+		default:
+			_, _ = w.Write([]byte(`{"ok":false,"error":"unknown_method"}`))
+		}
+	}))
+	defer server.Close()
+	webhook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { writes.Add(1) }))
+	defer webhook.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{
+		Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL, WebhookURL: webhook.URL,
+	})
+
+	tools := map[string]map[string]any{
+		"post_slack_message_as_user": {"text": "hello"},
+		"update_slack_message":       {"ts": ts, "text": "new body"},
+		"delete_slack_message":       {"ts": ts},
+	}
+	for name, args := range tools {
+		var preview struct {
+			PreviewToken string `json:"preview_token"`
+		}
+		if result := callTool(t, session, name, args, &preview); result.IsError || preview.PreviewToken == "" {
+			t.Fatalf("%s: preview IsError = %v, token = %q", name, result.IsError, preview.PreviewToken)
+		}
+		with := func(extra map[string]any) map[string]any {
+			out := map[string]any{"confirm": true}
+			for k, v := range args {
+				out[k] = v
+			}
+			for k, v := range extra {
+				out[k] = v
+			}
+			return out
+		}
+		if result := callTool(t, session, name, with(nil), nil); !result.IsError {
+			t.Errorf("%s: confirm=true without a preview_token was accepted", name)
+		}
+		if result := callTool(t, session, name, with(map[string]any{"preview_token": "0000000000000000"}), nil); !result.IsError {
+			t.Errorf("%s: a made-up preview_token was accepted", name)
+		}
+		if name != "delete_slack_message" {
+			if result := callTool(t, session, name, with(map[string]any{"preview_token": preview.PreviewToken, "text": "something else"}), nil); !result.IsError {
+				t.Errorf("%s: the token of another text was accepted", name)
+			}
+		}
+	}
+	if writes.Load() != 0 {
+		t.Fatalf("%d writes were made by refused calls", writes.Load())
+	}
+
+	// A message edited after the preview: the update and the delete are refused.
+	for _, name := range []string{"update_slack_message", "delete_slack_message"} {
+		body.Store("original body")
+		var preview struct {
+			PreviewToken string `json:"preview_token"`
+		}
+		callTool(t, session, name, tools[name], &preview)
+		body.Store("edited by someone else")
+		confirmed := map[string]any{"confirm": true, "preview_token": preview.PreviewToken}
+		for k, v := range tools[name] {
+			confirmed[k] = v
+		}
+		if result := callTool(t, session, name, confirmed, nil); !result.IsError {
+			t.Errorf("%s: went ahead on a message edited after the preview", name)
+		}
+	}
+	if writes.Load() != 0 {
+		t.Fatalf("%d writes were made on an edited message", writes.Load())
+	}
+}
+
+// TestPostSlackMessageAsUserWithChatWriteAlone: chat.postMessage needs no read scope,
+// so a token that can look nothing up still posts, with the preview saying what it
+// could not show. Failing instead would ask for more scopes than Slack does.
+func TestPostSlackMessageAsUserWithChatWriteAlone(t *testing.T) {
+	t.Parallel()
+
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/chat.postMessage":
+			posts.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true,"channel":"C123","ts":"1700000000.000200"}`))
+		default:
+			_, _ = w.Write([]byte(`{"ok":false,"error":"missing_scope"}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL})
+	args := map[string]any{"text": "hello", "mentions": []string{"U0123456"}, "thread_ts": "1700000000.000100"}
+
+	var preview PostSlackMessageAsUserOutput
+	if result := callTool(t, session, "post_slack_message_as_user", args, &preview); result.IsError {
+		t.Fatalf("preview IsError = true, content = %+v", result.Content)
+	}
+	for _, want := range []string{"channel name", "mentioned users", "thread parent"} {
+		if !strings.Contains(preview.Note, want) {
+			t.Errorf("preview.Note = %q, want it to say the %s could not be looked up", preview.Note, want)
+		}
+	}
+	if preview.Posted || posts.Load() != 0 {
+		t.Fatal("the preview posted")
+	}
+
+	var out PostSlackMessageAsUserOutput
+	if result := callConfirmed(t, session, "post_slack_message_as_user", args, &out); result.IsError {
+		t.Fatalf("confirm IsError = true, content = %+v", result.Content)
+	}
+	if !out.Posted || posts.Load() != 1 {
+		t.Fatalf("out.Posted = %v, posts = %d, want one post", out.Posted, posts.Load())
+	}
+}
+
+// TestPostSlackMessageAsUserRefusesAnUnknownMention: a user that does not exist is
+// wrong input, not a lookup the token may not make. The tag would be posted as plain
+// text and notify nobody, so it stays an error.
+func TestPostSlackMessageAsUserRefusesAnUnknownMention(t *testing.T) {
+	t.Parallel()
+
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"C123","name":"general"}}`))
+		case "/users.info":
+			_, _ = w.Write([]byte(`{"ok":false,"error":"user_not_found"}`))
+		default:
+			posts.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL})
+	result := callTool(t, session, "post_slack_message_as_user", map[string]any{"text": "hello", "mentions": []string{"U0NOBODY"}}, nil)
+	if !result.IsError {
+		t.Fatal("a mention of a user that does not exist was accepted")
+	}
+	if posts.Load() != 0 {
+		t.Fatal("a refused call posted")
 	}
 }

@@ -274,5 +274,24 @@ func convertAttachments(rawAttachments []map[string]any) ([]slackapi.Attachment,
 	if err := json.Unmarshal(data, &attachments); err != nil {
 		return nil, fmt.Errorf("slack: failed to decode attachments: %w", err)
 	}
+	// The send goes through the typed attachment, which keeps only the fields it
+	// knows, while the preview shows the caller's own maps. A field that would be
+	// dropped is refused here (this runs for the preview too), so what was previewed
+	// is what is sent.
+	sent, err := json.Marshal(attachments)
+	if err != nil {
+		return nil, fmt.Errorf("slack: failed to encode attachments: %w", err)
+	}
+	var kept []map[string]any
+	if err := json.Unmarshal(sent, &kept); err != nil {
+		return nil, fmt.Errorf("slack: failed to decode attachments: %w", err)
+	}
+	for i, raw := range rawAttachments {
+		for key := range raw {
+			if _, ok := kept[i][key]; !ok {
+				return nil, fmt.Errorf("slack: attachment field %q is not one this tool can send; remove it or use blocks", key)
+			}
+		}
+	}
 	return attachments, nil
 }

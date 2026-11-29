@@ -234,3 +234,24 @@ func TestRegisterAdvertisesToolAnnotations(t *testing.T) {
 		}
 	}
 }
+
+// callConfirmed runs a write tool the way a client must: a preview first, then the same
+// arguments with confirm=true and the preview_token that preview returned.
+func callConfirmed(t *testing.T, session *mcp.ClientSession, name string, args map[string]any, out any) *mcp.CallToolResult {
+	t.Helper()
+
+	var preview struct {
+		PreviewToken string `json:"preview_token"`
+	}
+	if result := callTool(t, session, name, args, &preview); result.IsError {
+		t.Fatalf("%s preview IsError = true, content = %+v", name, result.Content)
+	}
+	if preview.PreviewToken == "" {
+		t.Fatalf("%s preview returned no preview_token", name)
+	}
+	confirmed := map[string]any{"confirm": true, "preview_token": preview.PreviewToken}
+	for k, v := range args {
+		confirmed[k] = v
+	}
+	return callTool(t, session, name, confirmed, out)
+}

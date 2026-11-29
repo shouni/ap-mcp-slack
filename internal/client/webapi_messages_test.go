@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -385,5 +386,46 @@ func TestWebAPIRequiresTokenChannelAndTS(t *testing.T) {
 	}
 	if _, err := client.DeleteWebAPIMessage(context.Background(), "C123", " "); err == nil {
 		t.Fatal("DeleteWebAPIMessage() error = nil, want ts error")
+	}
+}
+
+// TestConvertAttachmentsRefusesAFieldItWouldDrop: the send goes through a typed
+// attachment that keeps only known fields, while the preview shows the caller's maps.
+// Since the conversion runs for the preview too, a field that would be dropped is
+// refused there, so what was previewed is what is sent.
+func TestConvertAttachmentsRefusesAFieldItWouldDrop(t *testing.T) {
+	t.Parallel()
+
+	if _, err := convertAttachments([]map[string]any{{"text": "t", "color": "#fff"}}); err != nil {
+		t.Fatalf("known fields: err = %v", err)
+	}
+	_, err := convertAttachments([]map[string]any{{"text": "t", "zzz": "x"}})
+	if err == nil || !strings.Contains(err.Error(), `"zzz"`) {
+		t.Fatalf("an unknown field: err = %v, want a refusal naming it", err)
+	}
+}
+
+func TestSplitSectionText(t *testing.T) {
+	t.Parallel()
+
+	if got := splitSectionText("short"); len(got) != 1 || got[0] != "short" {
+		t.Fatalf("short text = %q", got)
+	}
+	line := strings.Repeat("あ", 1999) + "\n"
+	long := line + line + "tail"
+	parts := splitSectionText(long)
+	if strings.Join(parts, "") != long {
+		t.Fatal("the parts do not join back to the text")
+	}
+	for i, p := range parts {
+		if n := len([]rune(p)); n > maxSectionTextRunes {
+			t.Errorf("part %d has %d characters, more than %d", i, n, maxSectionTextRunes)
+		}
+	}
+	if len(parts) != 2 || parts[0] != line {
+		t.Errorf("got %d parts, want 2 with the first cut at the line end", len(parts))
+	}
+	if got := splitSectionText(strings.Repeat("x", 7000)); len(got) != 3 {
+		t.Errorf("a 7000-character line: %d parts, want 3", len(got))
 	}
 }
