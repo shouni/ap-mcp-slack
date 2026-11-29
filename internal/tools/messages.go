@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,8 +22,17 @@ type MessageContent struct {
 	IconEmoji   string           `json:"icon_emoji,omitempty" jsonschema:"The Slack emoji name to use as the poster's icon. Example: :robot_face:"`
 	UnfurlLinks *bool            `json:"unfurl_links,omitempty" jsonschema:"Controls link unfurling."`
 	UnfurlMedia *bool            `json:"unfurl_media,omitempty" jsonschema:"Controls media unfurling."`
-	Mentions    []string         `json:"mentions,omitempty" jsonschema:"An array of Slack user IDs to mention (e.g. [\"U0123456\"]). Prepended to the body as <@ID>. When blocks is given, the body is used only as the fallback display, so mention them explicitly inside blocks."`
+	Mentions    []string         `json:"mentions,omitempty" jsonschema:"An array of Slack user IDs to mention (e.g. [\"U0123456\"]). Prepended to the body as <@ID>. Cannot be combined with blocks (an error): Slack shows blocks in place of the body, so put the <@ID> tag inside blocks instead."`
 }
+
+// maxMentions bounds the mentions of one message. Each is looked up with its own
+// users.info request on the Web API path, on the preview and again on the send.
+const maxMentions = 20
+
+// slackUserID is the shape of a user ID (U... or W...). A mention is written into the
+// text as <@ID>, so anything else could close the tag and add its own, such as
+// "U1> <!channel", which the webhook path would post as written.
+var slackUserID = regexp.MustCompile(`^[UW][A-Z0-9]{2,}$`)
 
 // validate rejects input combinations that would quietly do something other than what
 // the caller asked for.
@@ -30,11 +40,19 @@ type MessageContent struct {
 // Mentions are prepended to Text, but Slack renders blocks in place of text whenever
 // blocks are present and keeps text only as the notification fallback. A
 // mentions+blocks call would therefore ping the named people while showing no mention
-// anywhere in the visible message. The schema documents this, but schema prose is
-// exactly what a model skips, so the combination is refused here instead. Where in a
+// anywhere in the visible message. The schema says so, but schema prose is
+// exactly what a model skips, so the combination is refused here as well. Where in a
 // caller's block layout the mention belongs is theirs to decide, not something to
 // guess at.
 func (m MessageContent) validate() error {
+	if len(m.Mentions) > maxMentions {
+		return fmt.Errorf("slack: %d mentions given, more than the %d one message may carry here", len(m.Mentions), maxMentions)
+	}
+	for _, id := range m.Mentions {
+		if id = strings.TrimSpace(id); id != "" && !slackUserID.MatchString(id) {
+			return fmt.Errorf("slack: mention %q is not a Slack user ID such as U0123456", id)
+		}
+	}
 	if len(m.Blocks) > 0 && mentionPrefix(m.Mentions) != "" {
 		return fmt.Errorf("slack: mentions cannot be combined with blocks: put the <@ID> tag inside blocks instead, since Slack renders blocks in place of text")
 	}
@@ -252,7 +270,9 @@ func (t *SlackTools) resolveTarget(ctx context.Context, channelID, ts string) (r
 	var notes []string
 
 	if channelInfo, err := t.client.GetChannelInfo(ctx, client.GetChannelInfoOptions{ChannelID: resolvedChannelID}); err == nil {
-		target.ChannelID = channelInfo.Channel.ID
+		// Only the name is taken from the response. The ID stays the one that was
+		// resolved from the input: an empty ID in a response would otherwise make the
+		// read and the write below fall back to the default channel.
 		target.ChannelName = channelInfo.Channel.Name
 	} else {
 		notes = append(notes, targetNoteUnnamedChan)

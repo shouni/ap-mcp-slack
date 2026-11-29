@@ -87,6 +87,11 @@ const maxListPages = 20
 // is narrowed to the outstanding shortfall on each page to keep the overshoot small,
 // but Slack's pagination guide allows a page to exceed what was asked for.
 //
+// The narrowing counts only kept items, so it suits a filter that keeps most of a page.
+// A caller whose filter matches little (a users.list query) must ignore requestLimit
+// and ask for whole pages, or every request stays at about limit items and the page
+// bound ends the walk after limit x maxListPages items; see ListUsers.
+//
 // A rate limit partway through the walk is not a failure of the listing: the pages
 // already fetched are complete, and cursor still points at the page Slack refused, so
 // returning them with that cursor strands nothing — the caller resumes exactly where
@@ -166,6 +171,34 @@ func retryAfterSeconds(d time.Duration) int {
 // This is the single place the footer is applied, for both transports. The payload a
 // preview shows a human is the payload that gets sent, so a second implementation on
 // the send path could only ever drift away from the one the human approved.
+// maxSectionTextRunes is Slack's limit on the text of one section block. Plain text
+// allows far more, so a long body that is wrapped in a section to carry the footer
+// used to pass the preview and be refused on send.
+const maxSectionTextRunes = 3000
+
+// splitSectionText cuts text into parts of at most maxSectionTextRunes characters, one
+// per section block, breaking at the last newline in reach so a line is not cut in two
+// unless it is itself longer than the limit. Text within the limit comes back as is.
+func splitSectionText(text string) []string {
+	runes := []rune(text)
+	var parts []string
+	for len(runes) > maxSectionTextRunes {
+		cut := maxSectionTextRunes
+		for i := maxSectionTextRunes; i > maxSectionTextRunes/2; i-- {
+			if runes[i-1] == '\n' {
+				cut = i
+				break
+			}
+		}
+		parts = append(parts, string(runes[:cut]))
+		runes = runes[cut:]
+	}
+	if len(runes) > 0 {
+		parts = append(parts, string(runes))
+	}
+	return parts
+}
+
 func appendSourceLabelBlock(blocks []map[string]any, text, sourceLabel string) []map[string]any {
 	sourceLabel = strings.TrimSpace(sourceLabel)
 	if sourceLabel == "" {
@@ -173,13 +206,15 @@ func appendSourceLabelBlock(blocks []map[string]any, text, sourceLabel string) [
 	}
 
 	if len(blocks) == 0 && strings.TrimSpace(text) != "" {
-		blocks = append(blocks, map[string]any{
-			"type": "section",
-			"text": map[string]any{
-				"type": "mrkdwn",
-				"text": text,
-			},
-		})
+		for _, part := range splitSectionText(text) {
+			blocks = append(blocks, map[string]any{
+				"type": "section",
+				"text": map[string]any{
+					"type": "mrkdwn",
+					"text": part,
+				},
+			})
+		}
 	}
 
 	return append(blocks, map[string]any{

@@ -621,3 +621,64 @@ func TestDeleteSlackMessageRequiresTS(t *testing.T) {
 		t.Fatal("CallTool() IsError = false, want ts required error")
 	}
 }
+
+// TestDeleteSlackMessageKeepsTheRequestedChannel: the channel ID comes from the input,
+// never from conversations.info. An empty ID in that response used to replace it, and
+// the read and the delete then fell back to the default channel.
+func TestDeleteSlackMessageKeepsTheRequestedChannel(t *testing.T) {
+	t.Parallel()
+
+	var deletedIn atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/conversations.info":
+			_, _ = w.Write([]byte(`{"ok":true,"channel":{"id":"","name":"elsewhere"}}`))
+		case "/chat.delete":
+			_ = r.ParseForm()
+			deletedIn.Store(r.Form.Get("channel"))
+			_, _ = w.Write([]byte(`{"ok":true,"channel":"C999","ts":"1700000000.000100"}`))
+		default:
+			_, _ = w.Write([]byte(`{"ok":false,"error":"missing_scope"}`))
+		}
+	}))
+	defer server.Close()
+
+	session := newTestSession(t, client.SlackClientConfig{
+		Token:            "xoxp-test",
+		DefaultChannelID: "C123",
+		APIBaseURL:       server.URL,
+	})
+
+	var out DeleteSlackMessageOutput
+	result := callTool(t, session, "delete_slack_message", map[string]any{
+		"channel_id": "C999", "ts": "1700000000.000100", "confirm": true,
+	}, &out)
+	if result.IsError {
+		t.Fatalf("CallTool() IsError = true, content = %+v", result.Content)
+	}
+	if got, _ := deletedIn.Load().(string); got != "C999" {
+		t.Fatalf("chat.delete channel = %q, want the requested C999, not the default", got)
+	}
+}
+
+func TestMessageContentValidatesMentions(t *testing.T) {
+	t.Parallel()
+
+	many := make([]string, maxMentions+1)
+	for i := range many {
+		many[i] = "U0123456"
+	}
+	for name, mentions := range map[string][]string{
+		"a tag-closing ID": {"U1> <!channel"},
+		"a display name":   {"alice"},
+		"too many":         many,
+	} {
+		if err := (MessageContent{Text: "hi", Mentions: mentions}).validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if err := (MessageContent{Text: "hi", Mentions: []string{" U0123456 ", "", "W0ABCDEF"}}).validate(); err != nil {
+		t.Errorf("valid IDs with blanks: err = %v", err)
+	}
+}

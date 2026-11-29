@@ -77,7 +77,13 @@ type ResolveUserResponse struct {
 	// answer describes only the part that was searched. Without this a caller cannot
 	// tell "this person is not in the workspace" from "we gave up looking".
 	SearchTruncated bool `json:"search_truncated,omitempty"`
+	// CandidatesOmitted is how many more users matched than Candidates lists. A short
+	// name can match thousands of members by substring, each with an email address.
+	CandidatesOmitted int `json:"candidates_omitted,omitempty"`
 }
+
+// maxResolveCandidates bounds the candidates an ambiguous answer lists.
+const maxResolveCandidates = 20
 
 // ListUsers lists Slack workspace members through users.list. Deleted (deactivated)
 // users are excluded by default: callers use this to find people to message, not to
@@ -93,8 +99,20 @@ func (w *webAPITransport) ListUsers(ctx context.Context, opts ListUsersOptions) 
 	}
 
 	query := strings.ToLower(strings.TrimSpace(opts.Query))
+	fetch := w.fetchUserPage(strings.TrimSpace(opts.TeamID))
+	if query != "" {
+		// A query keeps few of a page's members, and collectPages narrows each request
+		// to the shortfall in kept items: with limit 10 a call scanned at most
+		// 10 x maxListPages = 200 members, and with limit 1 only 20. So with a query
+		// the pages are requested whole. What can then exceed limit is one page's worth
+		// of matches, which a query makes few.
+		narrowed := fetch
+		fetch = func(ctx context.Context, cursor string, _ int) ([]SlackUserSummary, string, error) {
+			return narrowed(ctx, cursor, userListPageSize)
+		}
+	}
 	users, nextCursor, retryAfter, err := collectPages(ctx, "users.list", limit, userListPageSize, strings.TrimSpace(opts.Cursor),
-		w.fetchUserPage(strings.TrimSpace(opts.TeamID)),
+		fetch,
 		func(summary SlackUserSummary) bool {
 			if !opts.IncludeDeleted && summary.Deleted {
 				return false
@@ -194,7 +212,12 @@ func (w *webAPITransport) ResolveUser(ctx context.Context, name, email, teamID s
 		}
 		return resolved, nil
 	default:
-		return &ResolveUserResponse{OK: true, Status: ResolveUserStatusAmbiguous, Candidates: candidates, SearchTruncated: truncated}, nil
+		omitted := 0
+		if len(candidates) > maxResolveCandidates {
+			omitted = len(candidates) - maxResolveCandidates
+			candidates = candidates[:maxResolveCandidates]
+		}
+		return &ResolveUserResponse{OK: true, Status: ResolveUserStatusAmbiguous, Candidates: candidates, CandidatesOmitted: omitted, SearchTruncated: truncated}, nil
 	}
 }
 

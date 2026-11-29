@@ -34,7 +34,7 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `icon_emoji` | Optional | The Slack emoji name to use as the poster's icon. Example: `:robot_face:` |
 | `unfurl_links` | Optional | Controls link unfurling. |
 | `unfurl_media` | Optional | Controls media unfurling. |
-| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Combining it with `blocks` is an error (see below). |
+| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview is returned. |
 
 ## `post_slack_message_as_user`
@@ -49,7 +49,7 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `icon_emoji` | Optional | The Slack emoji name to use as the poster's icon. Example: `:robot_face:` |
 | `unfurl_links` | Optional | Controls link unfurling. |
 | `unfurl_media` | Optional | Controls media unfurling. |
-| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Combining it with `blocks` is an error (see below). In a preview (when `confirm` is not set), the display names resolved through `users.info` are also returned in the `mentions` field (`id` / `real_name` / `display_name` / `mention` and so on). |
+| `mentions` | Optional | An array of Slack user IDs to mention (e.g. `["U0123456"]`). Prepended to the body as `<@ID>`. Each must be a user ID (`U…` or `W…`), at most 20. Combining it with `blocks` is an error (see below). In a preview (when `confirm` is not set), the display names resolved through `users.info` are also returned in the `mentions` field (`id` / `real_name` / `display_name` / `mention` and so on). |
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview with the channel name, mentioned users and thread parent message resolved is returned. |
 
 The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). Since this calls `conversations.info` / `users.info` / `conversations.replies` in addition, the matching OAuth scopes are required.
@@ -63,6 +63,12 @@ After checking the content, rerunning the same input with `confirm: true` added 
 `post_slack_message` (the webhook side) likewise posts nothing and returns `posted: false` when `confirm` is omitted or `false`, but a webhook has no notion of a destination channel ID and calls nothing like `conversations.info`, so `mentions` comes back as the raw array of Slack user IDs without display names, and `channel_name` / `thread_parent` are not included.
 
 Note that `post_slack_message` requires `MCP_SLACK_WEBHOOK_URL` even without `confirm` (when nothing is sent to Slack). A preview is what a human approves, and having them approve a payload that cannot be delivered at all would mean a misconfiguration only surfaces "after approval".
+
+### Long text and attachments
+
+A body longer than 3000 characters is sent as several section blocks, cut at line ends where possible, because the body is wrapped in a section block to carry the source label and one section holds at most 3000 characters. The preview shows the blocks as they will be sent.
+
+On the Web API tools an attachment may use only the fields the client library knows; an unknown field is refused in the preview, since it would be dropped on send.
 
 ### Combining `mentions` with `blocks`
 
@@ -265,7 +271,7 @@ Main inputs of `resolve_slack_user`:
 | `email` | Optional | The email address to look up. Takes precedence over `name` when given, and is resolved through `users.lookupByEmail`. |
 | `team_id` | Optional | Used to name the target workspace with an Enterprise Grid org-level token. Used only when searching by `name`. |
 
-When `email` is not given, `name` is first matched exactly (case-insensitively) against the `name` / `real_name` / `display_name` of the users fetched from `users.list`. If there is no exact match, it falls back to a substring match. Only when exactly one user matches does it return `status: "found"` with `user` and a `mention` in `<@U...>` form. With no match it returns `status: "not_found"`; with several, `status: "ambiguous"` with the candidates in `candidates`, and it never picks one automatically, to avoid sending to the wrong person.
+When `email` is not given, `name` is first matched exactly (case-insensitively) against the `name` / `real_name` / `display_name` of the users fetched from `users.list`. If there is no exact match, it falls back to a substring match. Only when exactly one user matches does it return `status: "found"` with `user` and a `mention` in `<@U...>` form. With no match it returns `status: "not_found"`; with several, `status: "ambiguous"` with the candidates in `candidates` (at most 20; `candidates_omitted` says how many more matched), and it never picks one automatically, to avoid sending to the wrong person.
 
 A `name` search scans up to 4000 users (200 per page × 20 pages) and then stops. When it hits that cap, `search_truncated: true` is set. This flag separates "not in the workspace" from "could not finish looking": with `true`, `not_found` only means **not within the scanned range**. A Slack rate limit midway through the scan is treated the same way: it is not an error, and `search_truncated: true` is set. If you need to search more widely, pass a `query` to `list_slack_users` and page through it yourself.
 
