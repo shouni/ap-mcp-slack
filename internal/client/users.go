@@ -34,11 +34,11 @@ const (
 
 // ListUsersOptions configures Slack users.list requests.
 type ListUsersOptions struct {
-	Limit          int    `json:"limit,omitempty"`
-	Cursor         string `json:"cursor,omitempty"`
-	TeamID         string `json:"team_id,omitempty"`
-	IncludeDeleted bool   `json:"include_deleted,omitempty"`
-	Query          string `json:"query,omitempty"`
+	Limit          int
+	Cursor         string
+	TeamID         string
+	IncludeDeleted bool
+	Query          string
 }
 
 // SlackUserSummary contains the user fields returned by the user-lookup tools.
@@ -58,10 +58,8 @@ type ListUsersResponse struct {
 	Users      []SlackUserSummary `json:"users"`
 	Count      int                `json:"count"`
 	NextCursor string             `json:"next_cursor,omitempty"`
-	// RetryAfterSeconds is set when Slack rate-limited the listing partway through:
-	// Users is a complete prefix, NextCursor resumes exactly where the walk was cut
-	// off, and Slack asked that no request be made for this many seconds. Zero means
-	// the listing was not rate-limited.
+	// RetryAfterSeconds is set when Slack rate-limited the listing partway through, as
+	// on the channel listings: Users is then a complete prefix.
 	RetryAfterSeconds int `json:"retry_after_seconds,omitempty"`
 }
 
