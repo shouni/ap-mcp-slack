@@ -62,7 +62,7 @@ There is deliberately no separate `preview_*` tool. With two routes to the same 
 | `confirm` | Optional | `true` actually posts. When omitted or `false`, nothing is posted and only a preview with the channel name, mentioned users and thread parent message resolved is returned. |
 | `preview_token` | With `confirm` | The `preview_token` the preview returned. |
 
-The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). Since this calls `conversations.info` / `users.info` / `conversations.replies` in addition, the matching OAuth scopes are required.
+The `post_slack_message_as_user` preview needs `channel_id` or `MCP_SLACK_CHANNEL_ID` to resolve the destination channel. So that it can be checked at a glance before posting, it resolves and returns the following in addition to `payload` (what is actually sent, after the source label is applied). These come from `conversations.info` / `users.info` / `conversations.replies`. Posting itself needs `chat:write` alone, so a lookup the token may not make does not fail the call: the field is left out and `note` says what could not be shown. One case stays an error: a `mentions` ID of a user that does not exist, which Slack would post as plain text without notifying anyone.
 
 - `channel_name`: the display name of the destination channel (`channel_id` resolved through `conversations.info`)
 - `mentions`: the display name of each user ID passed in the `mentions` field (resolved through `users.info`)
