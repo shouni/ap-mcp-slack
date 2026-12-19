@@ -37,6 +37,7 @@ Every tool declares MCP tool annotations (`readOnlyHint` / `destructiveHint` / `
 | `get_slack_channel_info` | Fetches the details of a single channel through `conversations.info` |
 | `get_slack_channel_history` | Fetches a channel's message history through `conversations.history` |
 | `get_slack_thread_replies` | Fetches the thread replies to a given message through `conversations.replies` |
+| `get_slack_message` | Fetches one message, top-level or a thread reply, from its Slack link or channel and ts, optionally with its thread |
 | `search_slack_messages` | Full-text search across the whole workspace through `search.messages` (needs a user token + `search:read`) |
 | `list_slack_users` | Lists workspace members through `users.list` |
 | `lookup_slack_user_by_email` | Looks up a single user by email address through `users.lookupByEmail` |

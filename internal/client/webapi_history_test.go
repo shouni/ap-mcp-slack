@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	slackapi "github.com/slack-go/slack"
 )
 
@@ -541,5 +542,39 @@ func TestGetMessageReportsNonexistentTSAsNotFound(t *testing.T) {
 	}
 	if truncated {
 		t.Fatal("truncated = true, want false: Slack answered definitively, nothing was given up on")
+	}
+}
+
+// TestHistoryReportsReactionsFilesAndTime pins what a message summary carries beyond
+// its text: reaction names and counts (without who reacted), attached files (without
+// their content), and its ts as a readable time.
+func TestHistoryReportsReactionsFilesAndTime(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"messages":[{"type":"message","user":"U001","text":"release notes","ts":"1700000000.000100",` +
+			`"reactions":[{"name":"tada","count":25,"users":["U002","U003"]},{"name":"eyes","count":8,"users":["U004"]}],` +
+			`"files":[{"id":"F001","name":"notes.pdf","title":"Notes","mimetype":"application/pdf","size":2048,"permalink":"https://example.slack.com/files/U001/F001/notes.pdf","url_private":"https://files.slack.com/secret"}]}],"has_more":false}`))
+	}))
+	defer server.Close()
+
+	c := NewSlackClientWithConfig(SlackClientConfig{Token: "xoxp-test", DefaultChannelID: "C123", APIBaseURL: server.URL})
+	resp, err := c.GetConversationHistory(context.Background(), ConversationHistoryOptions{})
+	if err != nil {
+		t.Fatalf("GetConversationHistory() error = %v", err)
+	}
+	got := resp.Messages[0]
+
+	wantReactions := []MessageReaction{{Name: "tada", Count: 25}, {Name: "eyes", Count: 8}}
+	if diff := cmp.Diff(wantReactions, got.Reactions); diff != "" {
+		t.Errorf("reactions mismatch (-want +got):\n%s", diff)
+	}
+	wantFiles := []MessageFile{{ID: "F001", Name: "notes.pdf", Title: "Notes", Mimetype: "application/pdf", Size: 2048, Permalink: "https://example.slack.com/files/U001/F001/notes.pdf"}}
+	if diff := cmp.Diff(wantFiles, got.Files); diff != "" {
+		t.Errorf("files mismatch (-want +got):\n%s", diff)
+	}
+	if want := timeFromTS("1700000000.000100"); got.Time == "" || got.Time != want {
+		t.Errorf("time = %q, want %q", got.Time, want)
 	}
 }
