@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,6 +14,9 @@ func TestSearchSlackMessages(t *testing.T) {
 
 	var query, count string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveUsersInfo(w, r) {
+			return
+		}
 		if r.URL.Path != "/search.messages" {
 			t.Fatalf("path = %s, want /search.messages", r.URL.Path)
 		}
@@ -24,7 +28,7 @@ func TestSearchSlackMessages(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"query":"in:#general deploy","messages":{"total":2,"paging":{"count":5,"total":2,"page":1,"pages":1},"matches":[
-			{"type":"message","channel":{"id":"C001","name":"general"},"user":"U001","ts":"1700000000.000100","text":"deploy done","permalink":"https://example.slack.com/archives/C001/p1700000000000100"}
+			{"type":"message","channel":{"id":"C001","name":"general"},"user":"U001","ts":"1700000000.000100","text":"deploy done, thanks <@U002|bob>","permalink":"https://example.slack.com/archives/C001/p1700000000000100"}
 		]}}`))
 	}))
 	defer server.Close()
@@ -44,6 +48,9 @@ func TestSearchSlackMessages(t *testing.T) {
 	}
 	if !out.OK || out.Count != 1 || out.Total != 2 || out.Matches[0].ChannelName != "general" {
 		t.Fatalf("out = %+v", out)
+	}
+	if want := map[string]string{"U001": "Name U001", "U002": "Name U002"}; !maps.Equal(out.Users, want) {
+		t.Errorf("users = %v, want %v", out.Users, want)
 	}
 }
 

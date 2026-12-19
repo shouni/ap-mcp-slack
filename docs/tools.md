@@ -201,6 +201,7 @@ Main inputs of `get_slack_channel_history`:
 | `inclusive` | Optional | Also include messages with the same timestamp as `oldest` / `latest`. |
 | `include_all_metadata` | Optional | When `true`, Slack message metadata is fetched too. |
 | `include_raw_blocks` | Optional | When `true`, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned, which keeps token use down. |
+| `resolve_users` | Optional | Defaults to `true`: the users the messages name are returned with their names under `users` (see below). `false` skips the lookups. |
 
 Main inputs of `get_slack_thread_replies`:
 
@@ -215,6 +216,7 @@ Main inputs of `get_slack_thread_replies`:
 | `inclusive` | Optional | Also include replies with the same timestamp as `oldest` / `latest`. |
 | `include_all_metadata` | Optional | When `true`, Slack message metadata is fetched too. |
 | `include_raw_blocks` | Optional | When `true`, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned, which keeps token use down. |
+| `resolve_users` | Optional | Defaults to `true`: the users the messages name are returned with their names under `users` (see below). `false` skips the lookups. |
 
 An RFC 3339 time is converted to a Unix timestamp on the server, so the caller does not have to do the arithmetic. A bare date (`2026-12-01`) or a time without an offset is refused rather than read in a guessed time zone, since a wrong guess silently shifts the range by hours.
 
@@ -226,6 +228,17 @@ Each returned message carries, besides `text`, `ts` and the thread fields:
 | `reactions` | Each emoji reaction's `name` and `count`. Who reacted is left out, since that list grows with every reaction. |
 | `files` | The attached files' `id` / `name` / `title` / `mimetype` / `size` / `permalink`, without their content. |
 
+### User names
+
+Messages name users by ID only (`user`, `reply_users`, `parent_user_id`, and `<@U…>` mentions in `text`). With `resolve_users` on (the default), the response also carries:
+
+| Field | Description |
+| --- | --- |
+| `users` | A map from each of those user IDs to the name Slack shows for them: the display name, else the full name, else the handle. One map per response, so a user who posts fifty times is named once. |
+| `users_note` | Why some IDs have no name: the lookups failed (for example a missing `users:read` scope), or the per-call cap was reached. Absent when every user that exists was named. |
+
+Names come from `users.info` and are cached for the life of the server process, so a later call naming the same people makes no requests. One call looks up at most 50 users that are not cached yet; call again for the rest. Failing to look names up never fails the call: the messages are returned with their IDs and `users_note` says what happened. Bots that post without a user ID (`bot_id` only) are not looked up. `get_slack_message` and `search_slack_messages` return the same two fields.
+
 `get_slack_channel_history` / `get_slack_thread_replies` need the `channels:history` scope for public channels and `groups:history` for private channels. When reading with a bot token, the bot must be a member of the target channel.
 
 ## `get_slack_message`
@@ -236,6 +249,7 @@ Each returned message carries, besides `text`, `ts` and the thread fields:
 | `channel_id` | Optional | The channel ID of the message, when `url` is not given. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `ts` | Either this or `url` | The ts of the message, when `url` is not given. |
 | `include_thread` | Optional | When `true` and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages. |
+| `resolve_users` | Optional | Defaults to `true`: the users the message and its thread name are returned with their names under `users`. `false` skips the lookups. |
 
 Fetches one message, whether it is a top-level message or a thread reply. Without this tool a link has to be taken apart into a channel and a ts, and the caller has to know that a reply is not in `get_slack_channel_history` but in `get_slack_thread_replies` of its parent.
 
@@ -259,6 +273,7 @@ It needs the same history scopes as `get_slack_channel_history`. A link with a d
 | `sort_dir` | Optional | The sort direction: `asc` or `desc`. Defaults to `desc`. |
 | `team_id` | Optional | Used to name the target workspace with an Enterprise Grid org-level token. |
 | `include_raw_blocks` | Optional | When `true`, the raw Block Kit blocks and attachments are returned too. By default only the text summary is returned, which keeps token use down. |
+| `resolve_users` | Optional | Defaults to `true`: the users the matches name (authors, mentions) are returned with their names under `users`. `false` skips the lookups. |
 
 Whereas `get_slack_channel_history` reads one channel's timeline, this searches the whole workspace through Slack's search index without naming a channel. Listing channels and reading each one's history only covers "the paged range of the channels that were listed", so not finding something that way is no evidence that "it is not in the workspace". Use this tool when you need a workspace-wide search.
 
@@ -337,7 +352,7 @@ Takes no input fields. Returns which Slack workspace, user and bot the configure
 | `im:history` / `mpim:history` | Reading the history or threads of a direct message or a group direct message |
 | `chat:write.customize` | `icon_emoji` on `post_slack_message_as_user` (bot tokens; without it Slack ignores the icon) |
 | `search:read` | `search_slack_messages`. **User tokens only**; a bot token gets `not_allowed_token_type` |
-| `users:read` | `list_slack_users` / `resolve_slack_user` (name search) / display name resolution of `mentions` in `post_slack_message_as_user` |
+| `users:read` | `list_slack_users` / `resolve_slack_user` (name search) / user names (`resolve_users`) in `get_slack_channel_history` / `get_slack_thread_replies` / `get_slack_message` / `search_slack_messages` / display name resolution of `mentions` in `post_slack_message_as_user` |
 | `users:read.email` | `lookup_slack_user_by_email` / `resolve_slack_user` (email search) |
 | (none) | `get_slack_auth_info` checks only that the token is valid, whatever its OAuth scopes |
 

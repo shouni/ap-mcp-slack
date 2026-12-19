@@ -16,6 +16,8 @@ type webAPITransport struct {
 	defaultChannelID string
 	sourceLabel      string
 	slackAPIClient   *slackapi.Client
+	// userNames is a pointer so copies of the transport share one cache.
+	userNames *userNameCache
 }
 
 func newWebAPITransport(cfg SlackClientConfig) webAPITransport {
@@ -31,6 +33,7 @@ func newWebAPITransport(cfg SlackClientConfig) webAPITransport {
 		defaultChannelID: strings.TrimSpace(cfg.DefaultChannelID),
 		sourceLabel:      strings.TrimSpace(cfg.SourceLabel),
 		slackAPIClient:   slackapi.New(token, slackOptions...),
+		userNames:        newUserNameCache(),
 	}
 }
 

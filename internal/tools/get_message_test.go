@@ -17,6 +17,9 @@ func threadServer(t *testing.T, repliesStatus string) *mcp.ClientSession {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveUsersInfo(w, r) {
+			return
+		}
 		if err := r.ParseForm(); err != nil {
 			t.Fatalf("parse form: %v", err)
 		}
@@ -91,6 +94,9 @@ func TestGetSlackMessageFromLink(t *testing.T) {
 			}
 			if out.ChannelID != "C0123456789" {
 				t.Errorf("channel_id = %q", out.ChannelID)
+			}
+			if out.Users[out.Message.User] == "" {
+				t.Errorf("users = %v, want the author %s named", out.Users, out.Message.User)
 			}
 			if tc.wantThreadLen == 0 {
 				if out.Thread != nil {

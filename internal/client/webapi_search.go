@@ -82,6 +82,10 @@ type SearchMessagesResponse struct {
 	NextPage  int    `json:"next_page,omitempty"`
 	Sort      string `json:"sort"`
 	SortDir   string `json:"sort_dir"`
+	// Users maps the user IDs in the messages to their names, when asked for. A user
+	// missing from it is one whose name could not be looked up; UsersNote says why.
+	Users     map[string]string `json:"users,omitempty"`
+	UsersNote string            `json:"users_note,omitempty"`
 }
 
 // SearchMessages runs a workspace-wide full-text search through search.messages.

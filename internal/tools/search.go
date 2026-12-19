@@ -17,6 +17,7 @@ type SearchSlackMessagesInput struct {
 	SortDirection    string `json:"sort_dir,omitempty" jsonschema:"The sort direction: asc or desc. Defaults to desc."`
 	TeamID           string `json:"team_id,omitempty" jsonschema:"The team id naming the target workspace when using an Enterprise Grid org-level token."`
 	IncludeRawBlocks bool   `json:"include_raw_blocks,omitempty" jsonschema:"When true, the raw Block Kit blocks and attachments are returned too. By default only the text summary is returned."`
+	ResolveUsers     *bool  `json:"resolve_users,omitempty" jsonschema:"Defaults to true: the users the matches name (authors, mentions) are listed with their names under users. Set false to skip those lookups."`
 }
 
 // SearchSlackMessagesOutput is the structured output for search_slack_messages.
@@ -34,6 +35,9 @@ func (t *SlackTools) searchSlackMessages(ctx context.Context, _ *mcp.CallToolReq
 	})
 	if err != nil {
 		return nil, SearchSlackMessagesOutput{}, err
+	}
+	if resolveUsers(in.ResolveUsers) {
+		out.Users, out.UsersNote = t.client.UserNames(ctx, client.SearchMatchUserIDs(out.Matches))
 	}
 
 	return nil, *out, nil

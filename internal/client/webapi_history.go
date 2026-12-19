@@ -106,6 +106,10 @@ type ConversationMessagesResponse struct {
 	Count      int                   `json:"count"`
 	HasMore    bool                  `json:"has_more"`
 	NextCursor string                `json:"next_cursor,omitempty"`
+	// Users maps the user IDs in the messages to their names, when asked for. A user
+	// missing from it is one whose name could not be looked up; UsersNote says why.
+	Users     map[string]string `json:"users,omitempty"`
+	UsersNote string            `json:"users_note,omitempty"`
 }
 
 // GetConversationHistory fetches messages from a Slack conversation with conversations.history.
