@@ -57,6 +57,7 @@ type SlackSearchMatch struct {
 	Blocks      any    `json:"blocks,omitempty"`
 	Attachments any    `json:"attachments,omitempty"`
 	TS          string `json:"ts,omitempty"`
+	Time        string `json:"time,omitempty"`
 	ThreadTS    string `json:"thread_ts,omitempty"`
 	Permalink   string `json:"permalink,omitempty"`
 }
@@ -219,6 +220,7 @@ func summarizeSearchMatches(matches []slackapi.SearchMessage, includeRawBlocks b
 			Username:    match.Username,
 			Text:        match.Text,
 			TS:          match.Timestamp,
+			Time:        timeFromTS(match.Timestamp),
 			ThreadTS:    threadTSFromPermalink(match.Permalink),
 			Permalink:   match.Permalink,
 		}

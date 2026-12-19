@@ -154,6 +154,13 @@ func (t *SlackTools) registerWebAPITools(server *mcp.Server) {
 	}, t.getSlackThreadReplies)
 
 	mcp.AddTool(server, &mcp.Tool{
+		Name:        "get_slack_message",
+		Title:       "Get message",
+		Description: "Fetches one message from its Slack link (Copy link) or from channel_id and ts, whether it is a top-level message or a thread reply. With include_thread=true, the thread it belongs to is returned too. Use this when given a message link, instead of taking the link apart for get_slack_channel_history or get_slack_thread_replies.",
+		Annotations: readOnlyAnnotations(),
+	}, t.getSlackMessage)
+
+	mcp.AddTool(server, &mcp.Tool{
 		Name:        "search_slack_messages",
 		Title:       "Search messages",
 		Description: "Full-text search across the whole workspace through Slack's search index (search.messages). Use this to find something that \"must have come up somewhere\" without naming a channel. When the channel is known and you want to read it in order, get_slack_channel_history fits better. Slack's search syntax (in: / from: / before: / after: / has:) works as is in query. Results come back one page at a time, ordered by relevance; to continue, pass next_page as page.",

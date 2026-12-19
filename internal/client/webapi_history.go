@@ -66,12 +66,37 @@ type SlackMessageSummary struct {
 	// that means the caller set IncludeAllMetadata, since Slack only returns metadata
 	// when asked — but this is populated from what arrived rather than from the request
 	// flag, so it stays correct if that ever stops holding.
-	Metadata   any      `json:"metadata,omitempty"`
-	TS         string   `json:"ts,omitempty"`
+	Metadata any    `json:"metadata,omitempty"`
+	TS       string `json:"ts,omitempty"`
+	// Time is TS as an RFC 3339 time in the server's local zone, so a caller need not
+	// convert the Unix timestamp itself (and get the day wrong).
+	Time       string   `json:"time,omitempty"`
 	ThreadTS   string   `json:"thread_ts,omitempty"`
 	ParentUser string   `json:"parent_user_id,omitempty"`
 	ReplyCount int      `json:"reply_count,omitempty"`
 	ReplyUsers []string `json:"reply_users,omitempty"`
+	// Reactions carry each emoji's name and count, but not who reacted: the user list
+	// grows with every reaction and is rarely what a caller asks about.
+	Reactions []MessageReaction `json:"reactions,omitempty"`
+	// Files lists what is attached, so a message whose content is a file does not read
+	// as an empty one.
+	Files []MessageFile `json:"files,omitempty"`
+}
+
+// MessageReaction is one emoji reaction on a message.
+type MessageReaction struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// MessageFile describes a file attached to a message, without its content.
+type MessageFile struct {
+	ID        string `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Title     string `json:"title,omitempty"`
+	Mimetype  string `json:"mimetype,omitempty"`
+	Size      int    `json:"size,omitempty"`
+	Permalink string `json:"permalink,omitempty"`
 }
 
 // ConversationMessagesResponse contains the relevant conversations.history/replies response fields.
@@ -96,14 +121,18 @@ func (w *webAPITransport) GetConversationHistory(ctx context.Context, opts Conve
 	if err != nil {
 		return nil, err
 	}
+	oldest, latest, err := normalizeTimeRange(opts.Oldest, opts.Latest)
+	if err != nil {
+		return nil, err
+	}
 
 	resp, err := w.slackAPIClient.GetConversationHistoryContext(ctx, &slackapi.GetConversationHistoryParameters{
 		ChannelID:          channelID,
 		Cursor:             strings.TrimSpace(opts.Cursor),
 		Inclusive:          opts.Inclusive,
-		Latest:             strings.TrimSpace(opts.Latest),
+		Latest:             latest,
 		Limit:              limit,
-		Oldest:             strings.TrimSpace(opts.Oldest),
+		Oldest:             oldest,
 		IncludeAllMetadata: opts.IncludeAllMetadata,
 	})
 	if err != nil {
@@ -136,15 +165,19 @@ func (w *webAPITransport) GetConversationReplies(ctx context.Context, opts Conve
 	if err != nil {
 		return nil, err
 	}
+	oldest, latest, err := normalizeTimeRange(opts.Oldest, opts.Latest)
+	if err != nil {
+		return nil, err
+	}
 
 	apiMessages, hasMore, nextCursor, err := w.slackAPIClient.GetConversationRepliesContext(ctx, &slackapi.GetConversationRepliesParameters{
 		ChannelID:          channelID,
 		Timestamp:          ts,
 		Cursor:             strings.TrimSpace(opts.Cursor),
 		Inclusive:          opts.Inclusive,
-		Latest:             strings.TrimSpace(opts.Latest),
+		Latest:             latest,
 		Limit:              limit,
-		Oldest:             strings.TrimSpace(opts.Oldest),
+		Oldest:             oldest,
 		IncludeAllMetadata: opts.IncludeAllMetadata,
 	})
 	if err != nil {
@@ -273,16 +306,48 @@ func summarizeMessages(messages []slackapi.Message, includeRawBlocks bool) []Sla
 			Username:   message.Username,
 			Text:       message.Text,
 			TS:         message.Timestamp,
+			Time:       timeFromTS(message.Timestamp),
 			ThreadTS:   message.ThreadTimestamp,
 			ParentUser: message.ParentUserId,
 			ReplyCount: message.ReplyCount,
 			ReplyUsers: message.ReplyUsers,
+			Reactions:  summarizeReactions(message.Reactions),
+			Files:      summarizeFiles(message.Files),
 		}
 		summary.Text, summary.Blocks, summary.Attachments = messageContent(summary.Text, message.Blocks, message.Attachments, includeRawBlocks)
 		if message.Metadata.EventType != "" {
 			summary.Metadata = message.Metadata
 		}
 		out = append(out, summary)
+	}
+	return out
+}
+
+func summarizeReactions(reactions []slackapi.ItemReaction) []MessageReaction {
+	if len(reactions) == 0 {
+		return nil
+	}
+	out := make([]MessageReaction, 0, len(reactions))
+	for _, reaction := range reactions {
+		out = append(out, MessageReaction{Name: reaction.Name, Count: reaction.Count})
+	}
+	return out
+}
+
+func summarizeFiles(files []slackapi.File) []MessageFile {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]MessageFile, 0, len(files))
+	for _, file := range files {
+		out = append(out, MessageFile{
+			ID:        file.ID,
+			Name:      file.Name,
+			Title:     file.Title,
+			Mimetype:  file.Mimetype,
+			Size:      file.Size,
+			Permalink: file.Permalink,
+		})
 	}
 	return out
 }

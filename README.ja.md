@@ -37,6 +37,7 @@ Slackを変更するツール（`post_slack_message` / `post_slack_message_as_us
 | `get_slack_channel_info` | `conversations.info` で単一チャンネルの詳細情報を取得 |
 | `get_slack_channel_history` | `conversations.history` でチャンネルのメッセージ履歴を取得 |
 | `get_slack_thread_replies` | `conversations.replies` で指定メッセージのスレッド返信を取得 |
+| `get_slack_message` | Slack のメッセージリンク、またはチャンネルと ts から 1 件取得（スレッド返信も可。スレッドごと取得も可） |
 | `search_slack_messages` | `search.messages` でワークスペース全体を横断全文検索（ユーザートークン + `search:read` が必要） |
 | `list_slack_users` | `users.list` でワークスペースメンバー一覧を取得 |
 | `lookup_slack_user_by_email` | `users.lookupByEmail` でメールアドレスから単一ユーザーを検索 |

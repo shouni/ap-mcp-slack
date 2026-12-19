@@ -196,8 +196,8 @@ Main inputs of `get_slack_channel_history`:
 | `channel_id` | Optional | The channel ID to fetch. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `limit` | Optional | The maximum number of items. Defaults to `100`, at most `1000`. |
 | `cursor` | Optional | The Slack pagination cursor to continue from. |
-| `oldest` | Optional | Fetch only messages after this Unix timestamp. |
-| `latest` | Optional | Fetch only messages before this Unix timestamp. |
+| `oldest` | Optional | Fetch only messages after this time: a Unix timestamp (`1700000000.000100`) or an RFC 3339 time with an offset (`2026-12-01T09:00:00+09:00`). |
+| `latest` | Optional | Fetch only messages before this time, in the same forms as `oldest`. |
 | `inclusive` | Optional | Also include messages with the same timestamp as `oldest` / `latest`. |
 | `include_all_metadata` | Optional | When `true`, Slack message metadata is fetched too. |
 | `include_raw_blocks` | Optional | When `true`, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned, which keeps token use down. |
@@ -210,13 +210,43 @@ Main inputs of `get_slack_thread_replies`:
 | `channel_id` | Optional | The channel ID to fetch. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `limit` | Optional | The maximum number of items. Defaults to `100`, at most `1000`. |
 | `cursor` | Optional | The Slack pagination cursor to continue from. |
-| `oldest` | Optional | Fetch only replies after this Unix timestamp. |
-| `latest` | Optional | Fetch only replies before this Unix timestamp. |
+| `oldest` | Optional | Fetch only replies after this time: a Unix timestamp (`1700000000.000100`) or an RFC 3339 time with an offset (`2026-12-01T09:00:00+09:00`). |
+| `latest` | Optional | Fetch only replies before this time, in the same forms as `oldest`. |
 | `inclusive` | Optional | Also include replies with the same timestamp as `oldest` / `latest`. |
 | `include_all_metadata` | Optional | When `true`, Slack message metadata is fetched too. |
 | `include_raw_blocks` | Optional | When `true`, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned, which keeps token use down. |
 
+An RFC 3339 time is converted to a Unix timestamp on the server, so the caller does not have to do the arithmetic. A bare date (`2026-12-01`) or a time without an offset is refused rather than read in a guessed time zone, since a wrong guess silently shifts the range by hours.
+
+Each returned message carries, besides `text`, `ts` and the thread fields:
+
+| Field | Description |
+| --- | --- |
+| `time` | `ts` as an RFC 3339 time in the server's local time zone, to the second. |
+| `reactions` | Each emoji reaction's `name` and `count`. Who reacted is left out, since that list grows with every reaction. |
+| `files` | The attached files' `id` / `name` / `title` / `mimetype` / `size` / `permalink`, without their content. |
+
 `get_slack_channel_history` / `get_slack_thread_replies` need the `channels:history` scope for public channels and `groups:history` for private channels. When reading with a bot token, the bot must be a member of the target channel.
+
+## `get_slack_message`
+
+| Field | Required | Description |
+| --- | :---: | --- |
+| `url` | Either this or `ts` | The message link from Slack's "Copy link", e.g. `https://example.slack.com/archives/C0123456789/p1700000000000100`. A reply's link (with `?thread_ts=`) works too. |
+| `channel_id` | Optional | The channel ID of the message, when `url` is not given. Defaults to `MCP_SLACK_CHANNEL_ID`. |
+| `ts` | Either this or `url` | The ts of the message, when `url` is not given. |
+| `include_thread` | Optional | When `true` and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages. |
+
+Fetches one message, whether it is a top-level message or a thread reply. Without this tool a link has to be taken apart into a channel and a ts, and the caller has to know that a reply is not in `get_slack_channel_history` but in `get_slack_thread_replies` of its parent.
+
+| Field | Description |
+| --- | --- |
+| `channel_id` / `ts` | The message that was looked up. |
+| `message` | The message, with the same fields as in `get_slack_channel_history`. Absent when it was not found. |
+| `note` | Why `message` or `thread` is absent. "Not found" and "the search was cut short (a reply in a very long thread)" are told apart: only the first means the link or ts is wrong. |
+| `thread_ts` / `thread` | With `include_thread`, the thread's parent ts and its messages (`has_more` / `next_cursor` as in `get_slack_thread_replies`; pass `thread_ts` there as `ts` to continue). |
+
+It needs the same history scopes as `get_slack_channel_history`. A link with a different host than `slack.com` / `*.slack.com` is refused.
 
 ## `search_slack_messages`
 
@@ -251,7 +281,7 @@ Paging is by page number, not by cursor. Each call makes exactly one `search.mes
 | Field | Description |
 | --- | --- |
 | `query` / `sort` / `sort_dir` | The query and ordering the search ran with. |
-| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `username` / `ts` / `text` / `permalink`. |
+| `matches` | The matched messages. Includes `channel_id` / `channel_name` / `is_private` / `user` / `username` / `ts` / `time` / `text` / `permalink`. Slack's search results carry no reactions; read a match with `get_slack_message` for those. |
 | `matches[].thread_ts` | When a match is a thread reply, the **parent message's ts**. Can be passed to `get_slack_thread_replies` as is. Slack's search results do not return thread_ts themselves, so it is recovered from the permalink (empty for top-level posts). |
 | `total` | The total number of matches across the workspace. Usually far larger than `count` (the number on this page), which helps judge "whether what you are looking at is the answer itself or only part of it". |
 | `page` / `page_count` / `has_more` / `next_page` | The page position and whether there is more. |
@@ -301,8 +331,8 @@ Takes no input fields. Returns which Slack workspace, user and bot the configure
 | `chat:write` | `post_slack_message_as_user` / `update_slack_message` / `delete_slack_message` |
 | `channels:read` | `list_slack_channels` / `list_joined_slack_channels` / `get_slack_channel_info` (`public_channel`) / channel name resolution in `post_slack_message_as_user` |
 | `groups:read` | `list_slack_channels` / `list_joined_slack_channels` / `get_slack_channel_info` when including `private_channel` (likewise when `post_slack_message_as_user` targets a private channel) |
-| `channels:history` | Reading public channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
-| `groups:history` | Reading private channels in `get_slack_channel_history` / `get_slack_thread_replies` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
+| `channels:history` | Reading public channels in `get_slack_channel_history` / `get_slack_thread_replies` / `get_slack_message` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
+| `groups:history` | Reading private channels in `get_slack_channel_history` / `get_slack_thread_replies` / `get_slack_message` / `post_slack_message_as_user` (showing the parent message when `thread_ts` is given) |
 | `im:read` / `mpim:read` | Listing direct messages and group direct messages (`types` with `im` / `mpim`) |
 | `im:history` / `mpim:history` | Reading the history or threads of a direct message or a group direct message |
 | `chat:write.customize` | `icon_emoji` on `post_slack_message_as_user` (bot tokens; without it Slack ignores the icon) |

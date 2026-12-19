@@ -51,8 +51,8 @@ type GetSlackChannelHistoryInput struct {
 	ChannelID          string `json:"channel_id,omitempty" jsonschema:"The channel ID to fetch. Defaults to MCP_SLACK_CHANNEL_ID."`
 	Limit              int    `json:"limit,omitempty" jsonschema:"The maximum number of items. Defaults to 100, at most 1000."`
 	Cursor             string `json:"cursor,omitempty" jsonschema:"The Slack pagination cursor to continue from."`
-	Oldest             string `json:"oldest,omitempty" jsonschema:"Fetch only messages after this Unix timestamp. Example: 1700000000.000100"`
-	Latest             string `json:"latest,omitempty" jsonschema:"Fetch only messages before this Unix timestamp. Example: 1700000000.000100"`
+	Oldest             string `json:"oldest,omitempty" jsonschema:"Fetch only messages after this time: a Unix timestamp (1700000000.000100) or an RFC 3339 time with an offset (2026-12-01T09:00:00+09:00)."`
+	Latest             string `json:"latest,omitempty" jsonschema:"Fetch only messages before this time: a Unix timestamp (1700000000.000100) or an RFC 3339 time with an offset (2026-12-18T18:00:00+09:00)."`
 	Inclusive          bool   `json:"inclusive,omitempty" jsonschema:"Also include messages with the same timestamp as oldest/latest."`
 	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty" jsonschema:"When true, Slack message metadata is fetched too."`
 	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty" jsonschema:"When true, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned."`
@@ -64,8 +64,8 @@ type GetSlackThreadRepliesInput struct {
 	TS                 string `json:"ts" jsonschema:"The parent message ts. Give the ts of the thread parent, not of a reply."`
 	Limit              int    `json:"limit,omitempty" jsonschema:"The maximum number of items. Defaults to 100, at most 1000."`
 	Cursor             string `json:"cursor,omitempty" jsonschema:"The Slack pagination cursor to continue from."`
-	Oldest             string `json:"oldest,omitempty" jsonschema:"Fetch only replies after this Unix timestamp. Example: 1700000000.000100"`
-	Latest             string `json:"latest,omitempty" jsonschema:"Fetch only replies before this Unix timestamp. Example: 1700000000.000100"`
+	Oldest             string `json:"oldest,omitempty" jsonschema:"Fetch only replies after this time: a Unix timestamp (1700000000.000100) or an RFC 3339 time with an offset (2026-12-01T09:00:00+09:00)."`
+	Latest             string `json:"latest,omitempty" jsonschema:"Fetch only replies before this time: a Unix timestamp (1700000000.000100) or an RFC 3339 time with an offset (2026-12-18T18:00:00+09:00)."`
 	Inclusive          bool   `json:"inclusive,omitempty" jsonschema:"Also include replies with the same timestamp as oldest/latest."`
 	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty" jsonschema:"When true, Slack message metadata is fetched too."`
 	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty" jsonschema:"When true, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned."`

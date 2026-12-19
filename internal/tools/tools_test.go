@@ -177,6 +177,7 @@ func TestRegisterAdvertisesToolAnnotations(t *testing.T) {
 		"list_joined_slack_channels": true,
 		"get_slack_channel_history":  true,
 		"get_slack_thread_replies":   true,
+		"get_slack_message":          true,
 		"search_slack_messages":      true,
 		"list_slack_users":           true,
 		"lookup_slack_user_by_email": true,
