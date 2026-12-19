@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strings"
 
 	slackapi "github.com/slack-go/slack"
@@ -82,6 +81,10 @@ type SearchMessagesResponse struct {
 	NextPage  int    `json:"next_page,omitempty"`
 	Sort      string `json:"sort"`
 	SortDir   string `json:"sort_dir"`
+	// Users maps the user IDs in the messages to their names, when asked for. A user
+	// missing from it is one whose name could not be looked up; UsersNote says why.
+	Users     map[string]string `json:"users,omitempty"`
+	UsersNote string            `json:"users_note,omitempty"`
 }
 
 // SearchMessages runs a workspace-wide full-text search through search.messages.
@@ -228,23 +231,4 @@ func summarizeSearchMatches(matches []slackapi.SearchMessage, includeRawBlocks b
 		out = append(out, summary)
 	}
 	return out
-}
-
-// threadTSFromPermalink recovers the thread a match belongs to from its permalink.
-//
-// Slack's search matches carry no thread_ts field, so without this a match that is a
-// thread reply is indistinguishable from a top-level message, and the caller has no way
-// to reach the surrounding conversation: get_slack_thread_replies needs the *parent's*
-// ts, and the match only has its own. Slack does put thread_ts in the permalink query
-// for replies, so it is read back from there. A permalink that does not parse, or has
-// no thread_ts, simply yields "" — a top-level match is the ordinary case, not an error.
-func threadTSFromPermalink(permalink string) string {
-	if strings.TrimSpace(permalink) == "" {
-		return ""
-	}
-	parsed, err := url.Parse(permalink)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(parsed.Query().Get("thread_ts"))
 }

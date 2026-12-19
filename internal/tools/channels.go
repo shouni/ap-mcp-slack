@@ -56,6 +56,7 @@ type GetSlackChannelHistoryInput struct {
 	Inclusive          bool   `json:"inclusive,omitempty" jsonschema:"Also include messages with the same timestamp as oldest/latest."`
 	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty" jsonschema:"When true, Slack message metadata is fetched too."`
 	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty" jsonschema:"When true, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned."`
+	ResolveUsers       *bool  `json:"resolve_users,omitempty" jsonschema:"Defaults to true: the users the messages name (authors, repliers, mentions) are listed with their names under users. Set false to skip those lookups."`
 }
 
 // GetSlackThreadRepliesInput is the input for get_slack_thread_replies.
@@ -69,6 +70,14 @@ type GetSlackThreadRepliesInput struct {
 	Inclusive          bool   `json:"inclusive,omitempty" jsonschema:"Also include replies with the same timestamp as oldest/latest."`
 	IncludeAllMetadata bool   `json:"include_all_metadata,omitempty" jsonschema:"When true, Slack message metadata is fetched too."`
 	IncludeRawBlocks   bool   `json:"include_raw_blocks,omitempty" jsonschema:"When true, the raw Block Kit blocks and attachments are fetched too. By default only the text summary is returned."`
+	ResolveUsers       *bool  `json:"resolve_users,omitempty" jsonschema:"Defaults to true: the users the messages name (authors, repliers, mentions) are listed with their names under users. Set false to skip those lookups."`
+}
+
+// resolveUsers reads a resolve_users input, which is on unless turned off: a model
+// that forgets the flag should still get names, since IDs alone are what it would
+// otherwise guess at.
+func resolveUsers(flag *bool) bool {
+	return flag == nil || *flag
 }
 
 // GetSlackMessagesOutput is the structured output for history/replies tools.
@@ -119,6 +128,9 @@ func (t *SlackTools) getSlackChannelHistory(ctx context.Context, _ *mcp.CallTool
 	if err != nil {
 		return nil, GetSlackMessagesOutput{}, err
 	}
+	if resolveUsers(in.ResolveUsers) {
+		out.Users, out.UsersNote = t.client.UserNames(ctx, client.MessageUserIDs(out.Messages))
+	}
 
 	return nil, *out, nil
 }
@@ -137,6 +149,9 @@ func (t *SlackTools) getSlackThreadReplies(ctx context.Context, _ *mcp.CallToolR
 	})
 	if err != nil {
 		return nil, GetSlackMessagesOutput{}, err
+	}
+	if resolveUsers(in.ResolveUsers) {
+		out.Users, out.UsersNote = t.client.UserNames(ctx, client.MessageUserIDs(out.Messages))
 	}
 
 	return nil, *out, nil

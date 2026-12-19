@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -101,6 +102,9 @@ func TestGetSlackChannelHistory(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveUsersInfo(w, r) {
+			return
+		}
 		if r.URL.Path != "/conversations.history" {
 			t.Fatalf("path = %s, want /conversations.history", r.URL.Path)
 		}
@@ -123,12 +127,18 @@ func TestGetSlackChannelHistory(t *testing.T) {
 	if !out.OK || out.Count != 1 || out.Messages[0].Text != "hi" {
 		t.Fatalf("out = %+v", out)
 	}
+	if out.Users["U001"] != "Name U001" || out.UsersNote != "" {
+		t.Errorf("users = %v, users_note = %q, want U001 named", out.Users, out.UsersNote)
+	}
 }
 
 func TestGetSlackThreadReplies(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveUsersInfo(w, r) {
+			return
+		}
 		if r.URL.Path != "/conversations.replies" {
 			t.Fatalf("path = %s, want /conversations.replies", r.URL.Path)
 		}
@@ -152,6 +162,9 @@ func TestGetSlackThreadReplies(t *testing.T) {
 	}
 	if !out.OK || out.Count != 2 || out.Messages[1].ParentUser != "U001" {
 		t.Fatalf("out = %+v", out)
+	}
+	if want := map[string]string{"U001": "Name U001", "U002": "Name U002"}; !maps.Equal(out.Users, want) {
+		t.Errorf("users = %v, want %v", out.Users, want)
 	}
 }
 
