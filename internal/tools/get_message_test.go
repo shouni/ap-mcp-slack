@@ -71,13 +71,13 @@ func TestGetSlackMessageFromLink(t *testing.T) {
 			name:          "reply with its thread",
 			args:          map[string]any{"url": "https://example.slack.com/archives/C0123456789/p1700000009000300?thread_ts=1700000000.000100", "include_thread": true},
 			wantText:      "second reply",
-			wantThreadLen: 3,
+			wantThreadLen: 2,
 		},
 		{
 			name:          "parent with its thread by channel and ts",
 			args:          map[string]any{"channel_id": "C0123456789", "ts": "1700000000.000100", "include_thread": true},
 			wantText:      "parent",
-			wantThreadLen: 3,
+			wantThreadLen: 2,
 		},
 	}
 	for _, tc := range tests {
@@ -105,7 +105,12 @@ func TestGetSlackMessageFromLink(t *testing.T) {
 				return
 			}
 			if out.Thread == nil || len(out.Thread.Messages) != tc.wantThreadLen || out.ThreadTS != "1700000000.000100" {
-				t.Errorf("thread_ts = %q, thread = %+v, want %d messages of 1700000000.000100", out.ThreadTS, out.Thread, tc.wantThreadLen)
+				t.Fatalf("thread_ts = %q, thread = %+v, want %d messages of 1700000000.000100", out.ThreadTS, out.Thread, tc.wantThreadLen)
+			}
+			for _, m := range out.Thread.Messages {
+				if m.TS == out.Message.TS {
+					t.Errorf("thread repeats the message %s already under message", m.TS)
+				}
 			}
 		})
 	}
