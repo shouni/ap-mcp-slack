@@ -248,7 +248,7 @@ Names come from `users.info` and are cached for the life of the server process, 
 | `url` | Either this or `ts` | The message link from Slack's "Copy link", e.g. `https://example.slack.com/archives/C0123456789/p1700000000000100`. A reply's link (with `?thread_ts=`) works too. |
 | `channel_id` | Optional | The channel ID of the message, when `url` is not given. Defaults to `MCP_SLACK_CHANNEL_ID`. |
 | `ts` | Either this or `url` | The ts of the message, when `url` is not given. |
-| `include_thread` | Optional | When `true` and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages. |
+| `include_thread` | Optional | When `true` and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages, without the message itself (it is already under `message`). |
 | `resolve_users` | Optional | Defaults to `true`: the users the message and its thread name are returned with their names under `users`. `false` skips the lookups. |
 
 Fetches one message, whether it is a top-level message or a thread reply. Without this tool a link has to be taken apart into a channel and a ts, and the caller has to know that a reply is not in `get_slack_channel_history` but in `get_slack_thread_replies` of its parent.
@@ -258,7 +258,7 @@ Fetches one message, whether it is a top-level message or a thread reply. Withou
 | `channel_id` / `ts` | The message that was looked up. |
 | `message` | The message, with the same fields as in `get_slack_channel_history`. Absent when it was not found. |
 | `note` | Why `message` or `thread` is absent. "Not found" and "the search was cut short (a reply in a very long thread)" are told apart: only the first means the link or ts is wrong. |
-| `thread_ts` / `thread` | With `include_thread`, the thread's parent ts and its messages (`has_more` / `next_cursor` as in `get_slack_thread_replies`; pass `thread_ts` there as `ts` to continue). |
+| `thread_ts` / `thread` | With `include_thread`, the thread's parent ts and its other messages (`has_more` / `next_cursor` as in `get_slack_thread_replies`; pass `thread_ts` there as `ts` to continue). |
 
 It needs the same history scopes as `get_slack_channel_history`. A link with a different host than `slack.com` / `*.slack.com` is refused.
 

@@ -17,7 +17,7 @@ type GetSlackMessageInput struct {
 	ChannelID     string `json:"channel_id,omitempty" jsonschema:"The channel ID of the message, when url is not given. Defaults to MCP_SLACK_CHANNEL_ID."`
 	TS            string `json:"ts,omitempty" jsonschema:"The ts of the message, when url is not given."`
 	ResolveUsers  *bool  `json:"resolve_users,omitempty" jsonschema:"Defaults to true: the users the message and its thread name (authors, repliers, mentions) are listed with their names under users. Set false to skip those lookups."`
-	IncludeThread bool   `json:"include_thread,omitempty" jsonschema:"When true and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages; continue with get_slack_thread_replies and its next_cursor."`
+	IncludeThread bool   `json:"include_thread,omitempty" jsonschema:"When true and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages, without the message itself (it is already under message); continue with get_slack_thread_replies and its next_cursor."`
 }
 
 // GetSlackMessageOutput is the structured output for get_slack_message.
@@ -118,5 +118,20 @@ func (t *SlackTools) addThread(ctx context.Context, out *GetSlackMessageOutput) 
 		return
 	}
 	out.ThreadTS = threadTS
-	out.Thread = thread
+	out.Thread = withoutMessage(thread, out.Message.TS)
+}
+
+// withoutMessage drops the message already returned under message from its thread.
+// conversations.replies always includes the parent, and a reply's thread includes the
+// reply, so without this the one message came back twice, long text and all.
+func withoutMessage(thread *client.ConversationMessagesResponse, ts string) *client.ConversationMessagesResponse {
+	kept := thread.Messages[:0:0]
+	for _, m := range thread.Messages {
+		if m.TS != ts {
+			kept = append(kept, m)
+		}
+	}
+	thread.Messages = kept
+	thread.Count = len(kept)
+	return thread
 }
