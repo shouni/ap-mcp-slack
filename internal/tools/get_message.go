@@ -16,6 +16,7 @@ type GetSlackMessageInput struct {
 	URL           string `json:"url,omitempty" jsonschema:"The message link from Slack's Copy link, e.g. https://example.slack.com/archives/C0123456789/p1700000000000100. Give this or channel_id and ts."`
 	ChannelID     string `json:"channel_id,omitempty" jsonschema:"The channel ID of the message, when url is not given. Defaults to MCP_SLACK_CHANNEL_ID."`
 	TS            string `json:"ts,omitempty" jsonschema:"The ts of the message, when url is not given."`
+	ResolveUsers  *bool  `json:"resolve_users,omitempty" jsonschema:"Defaults to true: the users the message and its thread name (authors, repliers, mentions) are listed with their names under users. Set false to skip those lookups."`
 	IncludeThread bool   `json:"include_thread,omitempty" jsonschema:"When true and the message is in a thread (as its parent or a reply), the thread is returned too, up to 100 messages; continue with get_slack_thread_replies and its next_cursor."`
 }
 
@@ -30,6 +31,10 @@ type GetSlackMessageOutput struct {
 	// get_slack_thread_replies to continue it.
 	ThreadTS string                               `json:"thread_ts,omitempty"`
 	Thread   *client.ConversationMessagesResponse `json:"thread,omitempty"`
+	// Users and UsersNote cover the message and its thread together, so the thread
+	// carries no map of its own.
+	Users     map[string]string `json:"users,omitempty"`
+	UsersNote string            `json:"users_note,omitempty"`
 }
 
 // messageNote explains what get_slack_message could not return. A miss and a
@@ -79,28 +84,39 @@ func (t *SlackTools) getSlackMessage(ctx context.Context, _ *mcp.CallToolRequest
 		return nil, out, nil
 	}
 	out.Message = message
-
-	if !in.IncludeThread {
-		return nil, out, nil
+	if in.IncludeThread {
+		t.addThread(ctx, &out)
 	}
-	threadTS := message.ThreadTS
-	if threadTS == "" && message.ReplyCount > 0 {
-		threadTS = message.TS
+
+	if resolveUsers(in.ResolveUsers) {
+		messages := []client.SlackMessageSummary{*out.Message}
+		if out.Thread != nil {
+			messages = append(messages, out.Thread.Messages...)
+		}
+		out.Users, out.UsersNote = t.client.UserNames(ctx, client.MessageUserIDs(messages))
+	}
+	return nil, out, nil
+}
+
+// addThread adds the thread out.Message belongs to, if any.
+func (t *SlackTools) addThread(ctx context.Context, out *GetSlackMessageOutput) {
+	threadTS := out.Message.ThreadTS
+	if threadTS == "" && out.Message.ReplyCount > 0 {
+		threadTS = out.Message.TS
 	}
 	if threadTS == "" {
-		return nil, out, nil
+		return
 	}
 	thread, err := t.client.GetConversationReplies(ctx, client.ConversationRepliesOptions{
-		ChannelID: channelID,
+		ChannelID: out.ChannelID,
 		TS:        threadTS,
 	})
 	if err != nil {
 		// The message itself was read; losing it over the thread would throw away an
 		// answer the caller can use.
 		out.Note = fmt.Sprintf("%s: %v", messageNoteThreadUnread, err)
-		return nil, out, nil
+		return
 	}
 	out.ThreadTS = threadTS
 	out.Thread = thread
-	return nil, out, nil
 }
